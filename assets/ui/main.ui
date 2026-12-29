@@ -402,7 +402,7 @@ Window {
                                                 space: 10px
                                                 v-align: center
                                                 Button { class: "skin-secondary-btn" text: "+ 添加参数" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_param_add" }
-                                                Label { class: "skin-muted" text: "Query 参数会拼接到 URL 中，支持 {{变量名}}" width: 0 weight: 1 height: 22px font-size: 11px }
+                                                Label { class: "skin-muted" text: `Query 参数会拼接到 URL 中，支持 \{{变量名}}` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                         }
                                     }
@@ -468,7 +468,7 @@ Window {
                                                 space: 10px
                                                 v-align: center
                                                 Button { class: "skin-secondary-btn" text: "+ 添加请求头" width: 98px height: 22px font-size: 10.5px border-radius: 6px @click: "on_header_add" }
-                                                Label { class: "skin-muted" text: "支持 {{变量名}} 与常用鉴权头" width: 0 weight: 1 height: 22px font-size: 11px }
+                                                Label { class: "skin-muted" text: `支持 \{{变量名}} 与常用鉴权头` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                         }
                                     }
@@ -500,7 +500,7 @@ Window {
                                                     Option { label: "raw" value: "raw" }
                                                     Option { label: "form-urlencoded" value: "form" }
                                                 }
-                                                Label { class: "skin-muted" text: "支持 {{变量名}} 引用环境变量" width: 0 weight: 1 height: 22px font-size: 11px }
+                                                Label { class: "skin-muted" text: `支持 \{{变量名}} 引用环境变量` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                             TextArea {
                                                 id: "body_input"
@@ -558,7 +558,7 @@ Window {
                                                     font-size: 12px
                                                     border-width: 1px
                                                     border-radius: 7px
-                                                    placeholder: "Bearer Token（支持 {{变量名}}）"
+                                                    placeholder: `Bearer Token（支持 \{{变量名}}）`
                                                     value: {{auth_value}}
                                                     @input: "on_auth_value_input"
                                                 }
@@ -628,7 +628,7 @@ Window {
                                                 space: 10px
                                                 v-align: center
                                                 Button { class: "skin-secondary-btn" text: "+ 添加变量" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_env_add" }
-                                                Label { class: "skin-muted" text: "在 URL / Header / Body 中用 {{变量名}} 引用 · 保存在本地 SQLite" width: 0 weight: 1 height: 22px font-size: 11px }
+                                                Label { class: "skin-muted" text: `在 URL / Header / Body 中用 \{{变量名}} 引用 · 保存在本地 SQLite` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                         }
                                     }

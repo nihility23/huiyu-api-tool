@@ -100,9 +100,9 @@
 ## 三、`Select` 与 `Repeater`（17–20）
 
 ### 17. `Select { options: {{list}} }` 动态绑定不生效，产生死代码
-- **框架修复**：确认 `#[view]` 宏为 `Vec<String>` / `Vec<T: SelectOption>` 自动生成 `get_select_options`，`WidgetFactory::sync_view_data_inner` 在视图数据回灌时同步至 Select/RadioGroup；对标量字段误绑 `options:` 增加定向诊断（不再静默留空下拉框）。
+- **框架修复**：确认 `#[view]` 宏为 `Vec<String>` / `Vec<T: SelectOption>` 自动生成 `get_select_options`，`WidgetFactory::sync_view_data_inner` 在视图数据回灌时同步至 Select/RadioGroup；对标量字段误绑 `options:` 增加定向诊断（不再静默留空下拉框）。诊断下沉到 `get_field_any` 分支且不短路数据链，避免误伤单根 Tree 的 `data: {{tree_data}}` 首次同步（真机 `ac/list_tree` 三棵 Tree 首次进页空白回归）。
 - **业务回退**：恢复 `options: {{methods}}`，删除内联静态 `Option` 与 `MethodOption` / `seed_methods()` / `methods` 死代码。
-- **验收单测**：`select_options_binding::select_options_binding_syncs_from_view_data`。
+- **验收单测**：`select_options_binding::select_options_binding_syncs_from_view_data`、`scalar_tree_root_sync_tests::scalar_tree_root_syncs_on_first_sync_view_data`。
 
 ### 18. `Repeater` 不支持条件 / 三元表达式，迫使 ViewModel 派生大量「纯 UI 字段」
 - **框架修复**：`repeater::bake_attr_value` 的表达式局部烘值从仅识别 `index` 扩展到本行可解出的全部字段，且覆盖所有属性键（视图字段原样保留交视图级绑定兜底），支持 `{{checked ? "#409EFF" : "transparent"}}`、`{{done && show ? 1 : 0}}` 等行/视图混写条件与三元；`collect_template_fields` 同步把全部表达式的行字段计入变更签名；`expand_repeaters_in` 支持 `Empty { ... }` 空列表占位模板（非空不展开）。

@@ -50,6 +50,18 @@ fn blank_kv() -> KVItem {
     }
 }
 
+fn seed_methods() -> Vec<String> {
+    METHODS.iter().map(|m| (*m).into()).collect()
+}
+
+fn seed_kv() -> Vec<KVItem> {
+    vec![blank_kv()]
+}
+
+fn seed_skins_default() -> Vec<SkinItem> {
+    seed_skins(Skin::Blue)
+}
+
 fn seed_skins(active: Skin) -> Vec<SkinItem> {
     skin_store::ALL
         .iter()
@@ -149,34 +161,52 @@ fn count_stats(nodes: &[ApiNodeEntity]) -> (usize, usize) {
 
 #[view("ui/main.ui")]
 pub struct MainView {
-    // ---- 绑定字段 ----
+    // ---- 绑定字段（首屏派生初值统一经 #[default = "..."] 在 Default::default() 播种） ----
     pub tree: Vec<TreeNode>,
+    #[default = ""]
     pub tree_filter: String,
+    #[default = "集合"]
     pub tree_title: String,
+    #[default = ""]
     pub tree_stats: String,
     /// 数据驱动 Tree 展开（配合 `auto-icon: false`）
+    #[default = ""]
     pub tree_expanded_keys: String,
+    #[default = "seed_skins_default()"]
     pub skins: Vec<SkinItem>,
+    #[default = "默认蓝"]
     pub skin_name: String,
     pub open_tabs: Vec<ReqTabItem>,
+    #[default = "seed_methods()"]
     pub methods: Vec<String>,
+    #[default = "GET"]
     pub method: String,
     pub url: String,
+    #[default = "seed_kv()"]
     pub params: Vec<KVItem>,
+    #[default = "seed_kv()"]
     pub headers: Vec<KVItem>,
+    #[default = "none"]
     pub body_type: String,
     pub body: String,
+    #[default = "none"]
     pub auth_type: String,
     pub auth_value: String,
+    #[default = "seed_kv()"]
     pub env_vars: Vec<KVItem>,
+    #[default = ""]
     pub status_label: String,
     /// 语义状态 `ok` / `warn` / `err`，由 Style `[data-status=...]` 着色
+    #[default = ""]
     pub data_status: String,
+    #[default = ""]
     pub meta_text: String,
     pub response_body: String,
     pub response_headers: String,
     /// 响应体「原始 / 美化」切换按钮文案（原型：美化态显示「原始」）
+    #[default = "原始"]
     pub pretty_toggle_text: String,
+    #[default = "未启用认证"]
     pub auth_hint: String,
     pub history: Vec<HistoryRow>,
     pub history_cards: Vec<HistoryCard>,
@@ -219,26 +249,6 @@ pub struct MainView {
 }
 
 impl MainView {
-    fn on_init(&mut self) {
-        self.method = "GET".into();
-        self.body_type = "none".into();
-        self.auth_type = "none".into();
-        self.status_label = String::new();
-        self.data_status = String::new();
-        self.meta_text = String::new();
-        self.pretty_toggle_text = "原始".into();
-        self.auth_hint = "未启用认证".into();
-        self.tree_title = "集合".into();
-        self.tree_stats = String::new();
-        self.tree_expanded_keys = String::new();
-        self.skin_name = Skin::Blue.label().into();
-        self.params = vec![blank_kv()];
-        self.headers = vec![blank_kv()];
-        self.env_vars = vec![blank_kv()];
-        self.skins = seed_skins(Skin::Blue);
-        self.methods = METHODS.iter().map(|m| (*m).into()).collect();
-    }
-
     async fn refresh_tree(&mut self) {
         match (repository::load_nodes().await, repository::load_requests().await) {
             (Ok(nodes), Ok(requests)) => {
