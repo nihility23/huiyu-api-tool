@@ -29,13 +29,19 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
-/// 顶部打开的请求标签（页签外观由 `TabItemLayout` + 逐页 `header_vars` 渲染）。
+/// 顶部打开的请求标签（经 `Tab { pages: {{open_tabs}} }` 声明式驱动 `TabItemLayout` + 逐页 `header_vars`）。
 #[derive(Clone, Debug, Default, FieldAccessor)]
 pub struct ReqTabItem {
     #[key]
     pub key: String,
     pub method: String,
     pub title: String,
+    /// 方法徽标前景 token（如 `var(--m-get)`）
+    pub method_color: String,
+    /// 方法徽标底色 token（如 `var(--m-get-bg)`）
+    pub method_bg: String,
+    /// 未保存标记（0/1），驱动页签 dirty 圆点（`hidden: {{dirty == 0}}`）
+    pub dirty: i32,
 }
 
 /// 历史记录卡片行（语义状态码由 Style 属性选择器着色）。

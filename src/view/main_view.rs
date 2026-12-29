@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use huiyu_gui::common::{Value, value};
 use huiyu_gui::core::common::global_api;
-use huiyu_gui::core::component::widget::tab::TabDynamicPage;
+use huiyu_gui::core::component::widget::common::MessageType;
+use huiyu_gui::core::component::widget::notification::NotificationPosition;
 use huiyu_gui::core::event::Event;
 use huiyu_gui::core::platform::clipboard_put;
 use huiyu_gui::huiyu_gui_macros::{overlay_names, view, view_impl};
@@ -176,7 +177,11 @@ pub struct MainView {
     pub skins: Vec<SkinItem>,
     #[default = "默认蓝"]
     pub skin_name: String,
+    /// 顶部请求标签栏的声明式页集合（`Tab { pages: {{open_tabs}} }`）
     pub open_tabs: Vec<ReqTabItem>,
+    /// 当前选中请求标签索引（`Tab { current: {{active_tab_index}} }`）
+    #[default = "0"]
+    pub active_tab_index: i32,
     #[default = "seed_methods()"]
     pub methods: Vec<String>,
     #[default = "GET"]
@@ -202,6 +207,9 @@ pub struct MainView {
     #[default = ""]
     pub meta_text: String,
     pub response_body: String,
+    /// 响应体语法高亮语言（`json` / `plain`），由美化态内容是否为合法 JSON 决定
+    #[default = "plain"]
+    pub response_lang: String,
     pub response_headers: String,
     /// 响应体「原始 / 美化」切换按钮文案（原型：美化态显示「原始」）
     #[default = "原始"]
@@ -265,39 +273,65 @@ impl MainView {
                 self.tree_title = format!("集合 · {} 个请求", stats.1);
                 self.tree_stats = format!("{} 个文件夹 · {} 个请求", stats.0, stats.1);
                 self.refresh_tabs();
-                self.sync_req_tab_widget();
+                self.sync_active_tab_index();
             }
             (Err(e), _) | (_, Err(e)) => tracing::error!("[Tree] 加载失败: {e}"),
         }
     }
 
-    /// 视图模型是标签页的唯一权威源：用 `set_pages_from_data` 全量同步 Tab 页与逐页 header_vars。
-    fn sync_req_tab_widget(&mut self) {
-        let pages: Vec<TabDynamicPage> = self
-            .open_tabs
-            .iter()
-            .map(|t| {
-                let (fg, bg) = Skin::method_tokens(&t.method);
-                let mut vars = HashMap::new();
-                vars.insert("method".into(), t.method.clone());
-                vars.insert("title".into(), t.title.clone());
-                vars.insert("method_color".into(), fg.into());
-                vars.insert("method_bg".into(), bg.into());
-                TabDynamicPage {
-                    title: t.title.clone(),
-                    type_key: String::new(),
-                    vars,
-                }
-            })
-            .collect();
-        let selected = self
+    /// `active_tab_key` → `active_tab_index`，由 `Tab { current: {{active_tab_index}} }` 声明式驱动选中页。
+    fn sync_active_tab_index(&mut self) {
+        self.active_tab_index = self
             .open_tabs
             .iter()
             .position(|t| t.key == self.active_tab_key)
-            .unwrap_or(0);
-        global_api::with_tab_by_id("req_tab_strip", |tab| {
-            tab.set_pages_from_data(pages.clone());
-            tab.select_page(selected);
+            .unwrap_or(0) as i32;
+    }
+
+    /// 标记当前请求标签为「未保存」（`ReqTabItem.dirty` 经 `pages: {{open_tabs}}` 驱动页签圆点）。
+    fn mark_active_tab_dirty(&mut self) {
+        let key = self.active_tab_key.clone();
+        if let Some(tab) = self.open_tabs.iter_mut().find(|t| t.key == key)
+            && tab.dirty == 0
+        {
+            tab.dirty = 1;
+            self.mark_dirty("open_tabs");
+        }
+    }
+
+    fn clear_active_tab_dirty(&mut self) {
+        let key = self.active_tab_key.clone();
+        if let Some(tab) = self.open_tabs.iter_mut().find(|t| t.key == key)
+            && tab.dirty != 0
+        {
+            tab.dirty = 0;
+            self.mark_dirty("open_tabs");
+        }
+    }
+
+    /// 静态 `req_tab` 六页的逐页 `header_vars`（advice §23/§33）：Params / Headers / 历史计数 pill
+    /// 由 `TabItemLayout` 的 `{{count}}` + `hidden: {{count == 0}}` 声明式渲染。
+    /// 只刷新 header_vars，不重建页内容，避免编辑中输入框失焦。
+    fn sync_req_subtab_counts(&self) {
+        let counts = [
+            self.params.iter().filter(|k| k.enabled == 1).count(),
+            self.headers.iter().filter(|k| k.enabled == 1).count(),
+            0,
+            0,
+            0,
+            self.current_history.len(),
+        ];
+        let titles = ["Params", "Headers", "Body", "Auth", "环境变量", "历史"];
+        global_api::with_tab_by_id("req_tab", |tab| {
+            for (i, (title, count)) in titles.iter().zip(counts).enumerate() {
+                tab.set_tab_item_vars(
+                    i,
+                    HashMap::from([
+                        ("title".into(), (*title).into()),
+                        ("count".into(), count.to_string()),
+                    ]),
+                );
+            }
         });
     }
 
@@ -309,6 +343,9 @@ impl MainView {
             if let Some(method) = self.request_methods.get(&tab.key) {
                 tab.method = method.clone();
             }
+            let (fg, bg) = Skin::method_tokens(&tab.method);
+            tab.method_color = fg.into();
+            tab.method_bg = bg.into();
         }
     }
 
@@ -361,6 +398,7 @@ impl MainView {
                     })
                     .collect();
                 self.current_history = items;
+                self.sync_req_subtab_counts();
             }
             Err(e) => tracing::error!("[History] 加载失败: {e}"),
         }
@@ -388,6 +426,8 @@ impl MainView {
         self.auth_type = req.auth_type.unwrap_or_else(|| "none".into());
         self.auth_value = req.auth_value.unwrap_or_default();
         self.response_note = format!("已加载请求：{}", req.name.unwrap_or_default());
+        self.clear_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
 
     fn target_folder_id(&self) -> String {
@@ -405,6 +445,31 @@ impl MainView {
             return node.parent_id.clone().unwrap_or_default();
         }
         String::new()
+    }
+
+    /// 底部居中轻提示（对齐原型 `toast(msg)`，使用框架 `Notification` 能力）
+    fn toast(&mut self, msg: impl Into<String>) {
+        let msg = msg.into();
+        self.response_note = msg.clone();
+        global_api::notification_with_position(
+            "",
+            &msg,
+            MessageType::Info,
+            2400,
+            NotificationPosition::BottomCenter,
+        );
+    }
+
+    /// 美化态且为合法 JSON 时启用 `Code` 组件语法高亮（对齐原型 `syntaxJson`）
+    fn response_lang_for(body: &str, pretty: bool) -> String {
+        if pretty
+            && !body.trim().is_empty()
+            && serde_json::from_str::<serde_json::Value>(body).is_ok()
+        {
+            "json".into()
+        } else {
+            "plain".into()
+        }
     }
 
     fn open_name_dialog(&mut self, mode: &str, title: &str, hint: &str, initial: &str) {
@@ -436,6 +501,7 @@ impl MainView {
             self.data_status.clear();
             self.meta_text.clear();
             self.response_body.clear();
+            self.response_lang = "plain".into();
             self.response_headers.clear();
             self.response_raw.clear();
             self.response_note = note;
@@ -452,6 +518,7 @@ impl MainView {
         } else {
             resp.raw_body.clone()
         };
+        self.response_lang = Self::response_lang_for(&self.response_body, self.response_pretty);
         self.pretty_toggle_text = if self.response_pretty { "原始" } else { "美化" }.into();
         self.meta_text = format!("{} ms  ·  {}", resp.duration_ms, resp.size_label());
         self.response_headers = resp.headers.clone();
@@ -471,15 +538,20 @@ impl MainView {
                 .get(id)
                 .cloned()
                 .unwrap_or_else(|| self.method.clone());
+            let (fg, bg) = Skin::method_tokens(&method);
             self.open_tabs.push(ReqTabItem {
                 key: id.into(),
                 method,
                 title,
+                method_color: fg.into(),
+                method_bg: bg.into(),
+                dirty: 0,
             });
+            self.mark_dirty("open_tabs");
         }
         self.active_tab_key = id.into();
+        self.sync_active_tab_index();
         self.load_request_to_editor(id).await;
-        self.sync_req_tab_widget();
     }
 
     fn update_kv_by_event(list: &mut [KVItem], event: &Event, field: &str, text: String) {
@@ -596,6 +668,7 @@ impl MainView {
             && let Some(tab) = self.open_tabs.get(idx).cloned()
         {
             self.active_tab_key = tab.key.clone();
+            self.active_tab_index = idx as i32;
             self.load_request_to_editor(&tab.key).await;
         }
     }
@@ -627,13 +700,15 @@ impl MainView {
                 self.load_request_to_editor(&next).await;
             }
         }
-        self.sync_req_tab_widget();
+        self.sync_active_tab_index();
     }
 
     #[callback]
     async fn on_req_tab_add(&mut self) {
-        // 先收回框架追加的默认占位页，再走业务侧新建请求流程
-        self.sync_req_tab_widget();
+        // 标脏 open_tabs 让回调收尾以声明式 `pages: {{open_tabs}}` 收回框架追加的占位页，
+        // 再走业务侧新建请求流程（不命令式反查 Tab 控件）。
+        self.mark_dirty("open_tabs");
+        self.sync_active_tab_index();
         self.dlg_parent_id = String::new();
         self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
     }
@@ -648,10 +723,10 @@ impl MainView {
     async fn on_copy_response(&mut self) {
         if self.current_response.error.is_empty() {
             clipboard_put(&self.response_body);
-            self.response_note = "响应内容已复制".into();
+            self.toast("响应内容已复制");
         } else {
             clipboard_put(&self.current_response.error);
-            self.response_note = "错误信息已复制".into();
+            self.toast("错误信息已复制");
         }
     }
 
@@ -670,6 +745,7 @@ impl MainView {
         } else {
             self.response_raw.clone()
         };
+        self.response_lang = Self::response_lang_for(&self.response_body, self.response_pretty);
     }
 
     #[callback]
@@ -802,9 +878,9 @@ impl MainView {
                         self.open_request_tab(&id).await;
                     }
                 }
-                self.response_note = format!("已保存：{name}");
+                self.toast(format!("已保存：{name}"));
             }
-            Err(e) => self.response_note = format!("操作失败：{e}"),
+            Err(e) => self.toast(format!("操作失败：{e}")),
         }
     }
 
@@ -812,41 +888,49 @@ impl MainView {
     #[callback]
     async fn on_method_change(&mut self, event: &Event) {
         self.method = event_text(event);
+        self.mark_active_tab_dirty();
     }
 
     #[callback]
     async fn on_url_input(&mut self, event: &Event) {
         self.url = event_text(event);
+        self.mark_active_tab_dirty();
     }
 
     #[callback]
     async fn on_body_type_change(&mut self, event: &Event) {
         self.body_type = event_text(event);
+        self.mark_active_tab_dirty();
     }
 
     #[callback]
     async fn on_body_input(&mut self, event: &Event) {
         self.body = event_text(event);
+        self.mark_active_tab_dirty();
     }
 
     #[callback]
     async fn on_auth_type_change(&mut self, event: &Event) {
         self.auth_type = event_text(event);
+        self.mark_active_tab_dirty();
     }
 
     #[callback]
     async fn on_auth_value_input(&mut self, event: &Event) {
         self.auth_value = event_text(event);
+        self.mark_active_tab_dirty();
     }
 
     // ---- Params ----
     #[callback]
     async fn on_param_key_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.params, event, "k", event_text(event));
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_param_value_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.params, event, "v", event_text(event));
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_param_toggle(&mut self, event: &Event) {
@@ -856,24 +940,32 @@ impl MainView {
         {
             item.enabled = if checked { 1 } else { 0 };
         }
+        self.mark_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
     #[callback]
     async fn on_param_add(&mut self) {
         self.params.push(blank_kv());
+        self.mark_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
     #[callback]
     async fn on_param_remove(&mut self, event: &Event) {
         Self::remove_kv_by_event(&mut self.params, event);
+        self.mark_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
 
     // ---- Headers ----
     #[callback]
     async fn on_header_key_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.headers, event, "k", event_text(event));
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_header_value_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.headers, event, "v", event_text(event));
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_header_toggle(&mut self, event: &Event) {
@@ -883,24 +975,32 @@ impl MainView {
         {
             item.enabled = if checked { 1 } else { 0 };
         }
+        self.mark_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
     #[callback]
     async fn on_header_add(&mut self) {
         self.headers.push(blank_kv());
+        self.mark_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
     #[callback]
     async fn on_header_remove(&mut self, event: &Event) {
         Self::remove_kv_by_event(&mut self.headers, event);
+        self.mark_active_tab_dirty();
+        self.sync_req_subtab_counts();
     }
 
     // ---- 环境变量 ----
     #[callback]
     async fn on_env_key_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.env_vars, event, "k", event_text(event));
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_value_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.env_vars, event, "v", event_text(event));
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_toggle(&mut self, event: &Event) {
@@ -910,14 +1010,17 @@ impl MainView {
         {
             item.enabled = if checked { 1 } else { 0 };
         }
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_add(&mut self) {
         self.env_vars.push(blank_kv());
+        self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_remove(&mut self, event: &Event) {
         Self::remove_kv_by_event(&mut self.env_vars, event);
+        self.mark_active_tab_dirty();
     }
 
     // ================= 保存 / 发送 / 历史 =================
@@ -937,7 +1040,7 @@ impl MainView {
                     new_id
                 }
                 Err(e) => {
-                    self.response_note = format!("创建请求失败: {e}");
+                    self.toast(format!("创建请求失败: {e}"));
                     return;
                 }
             }
@@ -963,9 +1066,10 @@ impl MainView {
         // update_by_key 只更新非 None 字段；name=None 会保留库中名称
         match repository::save_request(&req).await {
             Ok(_) => {
-                self.response_note = format!("已保存到本地 SQLite（{} {}）", self.method, self.url);
+                self.clear_active_tab_dirty();
+                self.toast(format!("已保存到本地 SQLite（{} {}）", self.method, self.url));
             }
-            Err(e) => self.response_note = format!("保存失败: {e}"),
+            Err(e) => self.toast(format!("保存失败: {e}")),
         }
     }
 
@@ -1003,6 +1107,9 @@ impl MainView {
             tracing::warn!("[History] 写入失败: {e}");
         }
         self.apply_response(resp, note);
+        if !self.data_status.is_empty() {
+            self.toast(format!("{} · {}", self.status_label, self.meta_text));
+        }
         self.refresh_history().await;
     }
 
@@ -1048,21 +1155,23 @@ impl MainView {
         match repository::clear_history().await {
             Ok(_) => {
                 self.refresh_history().await;
-                self.response_note = "历史记录已清空".into();
+                self.toast("历史记录已清空");
             }
-            Err(e) => self.response_note = format!("清空历史失败: {e}"),
+            Err(e) => self.toast(format!("清空历史失败: {e}")),
         }
     }
 
     async fn delete_node(&mut self, id: &str) {
         if let Err(e) = repository::delete_node_cascade(id).await {
-            self.response_note = format!("删除失败: {e}");
+            self.toast(format!("删除失败: {e}"));
             return;
         }
         self.open_tabs.retain(|t| t.key != id);
+        self.mark_dirty("open_tabs");
         if self.active_tab_key == id {
             self.active_tab_key = self.open_tabs.last().map(|t| t.key.clone()).unwrap_or_default();
         }
+        self.sync_active_tab_index();
         if id == self.current_request_id {
             self.current_request_id.clear();
             self.response_body.clear();
@@ -1078,6 +1187,6 @@ impl MainView {
         }
         self.ctx_node_id.clear();
         self.refresh_tree().await;
-        self.response_note = "已删除节点及其子项".into();
+        self.toast("已删除节点及其子项");
     }
 }

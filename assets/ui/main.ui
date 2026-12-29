@@ -103,11 +103,11 @@ Window {
                 }
                 Button {
                     class: "skin-icon-btn"
-                    text: "?"
+                    icon: "assets/ui/common/icons/help.svg"
+                    icon-width: 16px
+                    icon-height: 16px
                     width: 26px
                     height: 26px
-                    font-size: 13px
-                    font-weight: bold
                     border-radius: 6px
                     @click: "on_show_help"
                 }
@@ -246,6 +246,8 @@ Window {
                         tab-font-size: 12
                         closable: true
                         addable: true
+                        pages: {{open_tabs}}
+                        current: {{active_tab_index}}
                         background-color: "var(--surface-alt)"
                         @change: "on_req_tab_change"
                         @close: "on_req_tab_close"
@@ -266,6 +268,14 @@ Window {
                                     h-align: center
                                 }
                                 Label { text: {{title}} font-size: 12px }
+                                Label {
+                                    text: ""
+                                    width: 5px
+                                    height: 5px
+                                    border-radius: 3px
+                                    background-color: "var(--warning)"
+                                    hidden: {{dirty == 0}}
+                                }
                             }
                         }
                     }
@@ -341,8 +351,30 @@ Window {
                                     tab-style: "line"
                                     background-color: "var(--surface)"
 
+                                    TabItemLayout {
+                                        HLayout {
+                                            height: 38px
+                                            space: 6px
+                                            v-align: center
+                                            Label { text: {{title}} font-size: 12px }
+                                            Label {
+                                                text: {{count}}
+                                                width: 18px
+                                                height: 15px
+                                                font-size: 10px
+                                                font-weight: bold
+                                                h-align: center
+                                                border-radius: 5px
+                                                background-color: "var(--surface-alt)"
+                                                color: "var(--text-muted)"
+                                                hidden: {{count == 0}}
+                                            }
+                                        }
+                                    }
+
                                     TabPage {
                                         title: "Params"
+                                        data-count: "0"
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -409,6 +441,7 @@ Window {
 
                                     TabPage {
                                         title: "Headers"
+                                        data-count: "0"
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -475,6 +508,7 @@ Window {
 
                                     TabPage {
                                         title: "Body"
+                                        data-count: "0"
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -519,6 +553,7 @@ Window {
 
                                     TabPage {
                                         title: "Auth"
+                                        data-count: "0"
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -569,6 +604,7 @@ Window {
 
                                     TabPage {
                                         title: "环境变量"
+                                        data-count: "0"
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -635,6 +671,7 @@ Window {
 
                                     TabPage {
                                         title: "历史"
+                                        data-count: "0"
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -773,20 +810,21 @@ Window {
                                             justify-content: "end"
                                             v-align: center
                                             Button { class: "skin-ghost-btn" text: {{pretty_toggle_text}} width: 44px height: 26px font-size: 11px border-radius: 6px hidden: {{meta_text == ""}} @click: "on_toggle_pretty" }
-                                            Button { class: "skin-icon-btn" text: "⧉" width: 26px height: 26px font-size: 13px border-radius: 6px @click: "on_copy_response" }
+                                            Button { class: "skin-icon-btn" icon: "assets/ui/common/icons/copy.svg" icon-width: 14px icon-height: 14px width: 26px height: 26px border-radius: 6px @click: "on_copy_response" }
                                         }
                                     }
 
                                     TabPage {
                                         title: "Body"
-                                        TextArea {
+                                        Code {
                                             id: "response_body_view"
                                             class: "skin-code"
                                             width: match_parent
                                             height: match_parent
                                             font-size: 12px
-                                            border-width: 0
+                                            line-height: 18px
                                             text: {{response_body}}
+                                            language: {{response_lang}}
                                             readonly: true
                                         }
                                     }

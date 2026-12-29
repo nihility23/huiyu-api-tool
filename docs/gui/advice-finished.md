@@ -2,7 +2,7 @@
 
 记录来源：从 `advice.md` 逐条落地到 `huiyu-gui` 框架层后归档。原条目编号保持不变，便于与业务层回退清单、发布总结逐条对照。
 
-**归档范围**：原 `advice.md` 共 30 条，**30 条全部完成**（1–30）；`advice.md` 已清空阻塞条目。
+**归档范围**：`advice.md` 累计 33 条（原 30 条 + 新增阻塞 31–33），**33 条全部完成**（1–33）；`advice.md` 已清空并移除。
 
 **归属版本**：`huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
 
@@ -179,6 +179,32 @@
 
 ---
 
+---
+
+## 六、启动生命周期、钩子与 Tab 声明式页集合（31–33）
+
+### 31. 启动期 `on_create()` 落在「孤儿视图」的控件注册表上，命令式控件 API 对最终窗口无效
+- **框架修复**：
+  - 四端 `load_ui` 统一调用 `WidgetFactory::register_startup_orphan_view(view)`；core 侧新增该入口，建出共享 `ViewRef` 与孤儿组件树，但**不在孤儿树上调用 `on_create()`**，把 `(孤儿 id, ViewRef)` 记入 `PENDING_STARTUP_ON_CREATE`；
+  - `register_view_with_components_and_view_ref` 以同一个 `ViewRef` 登记最终窗口视图后，从此表认领并**恰好执行一次 `on_create()`**，此时 `with_*_by_id` 全部命中真正渲染的窗口注册表，且避免孤儿/窗口双次执行 DB 初始化等副作用；`remove_orphan_view` 不清待投递表，保证四端「先删孤儿、再建窗口」时序成立。
+- **业务回退**：`open_tabs` 声明式绑定落地后，`sync_req_tab_widget()` 内所有 `global_api::with_tab_by_id` / `TabDynamicPage` 命令式拼装删除；不再需要 `on_render` / 定时器 / 延迟重推绕过。
+- **验收单测**：`ui::widget_factory::advice31_startup_orphan_lifecycle_tests::on_create_deferred_to_final_window_view_hits_surviving_registry`。
+
+### 32. `#[view]` 运行期注册调用 `default()` 而非 `new()`，`on_init()` 钩子从不执行
+- **框架修复**：`huiyu-gui-macros/src/lib.rs` 的 `#[view_impl]` 视图工厂改为按 `impl_has_on_init(&struct_name)` 分流：声明了同步 `fn on_init(&mut self)` 的视图调用 `#struct_name::new()`，否则维持 `#struct_name::default()` 零回归；启动路径 `global_api::create_view` 因此真正执行 `on_init()`。同步修订 §28 验收口径：`on_init()` 是启动期有效钩子，`#[default = "..."]` 与 `on_init()` 可按需分工。
+- **业务回退**：可按需把 `#[default = "..."]` 播种的首屏派生初值迁回 `on_init()`；`Select.options` 已不受此条阻塞。
+- **验收单测**：`huiyu-gui-example/src/view/m106_stack_layout_pages.rs::tests::on_init_runs_through_global_api_create_view`（直接经 `global_api::create_view` 断言 `on_init` 播种生效）。
+
+### 33. `Tab` 缺少逐页 `header_vars` / 声明式 `pages` 通道，原型「子标签计数 pill」与「标签 dirty 圆点」无法高保真还原
+- **框架修复**（与 §31 方案 A 合并交付）：
+  - `Tab { pages: {{field}} }` 声明式页集合：`register_bindings` 将 `pages` 登记进 `options_bindings`，`WidgetFactory::sync_view_data_inner` 经 `WidgetRegistry::is_widget_tab` 优先分流到 `set_tab_pages_data`，与 Tree/Select/Repeater 一样完全由视图模型驱动；重建保留当前选中页与分屏态，页集合未变时不标脏。
+  - `View::get_tab_pages` 默认实现复用 `get_field_as_any_vec`：`Vec<TabDynamicPage>` 直接采用；`Vec<T: FieldGettable>` 逐项派生 `title`（`title` / `name` / `display_value`）、`type_key`（`type` / `template`）与全部标量字段 `vars`。`#[derive(FieldAccessor)]` 生成 `FieldGettable::get_field_names`，`ListItemData` 同步转发。
+  - `TabControl::page_header_vars(index)` 统一读取逐页变量（静态 `data-*` / 命令式 `set_tab_item_vars` / 声明式 `pages` 三通道同口径）；`TabItemLayout` 模板子件支持按逐页变量求值 `hidden: {{dirty == 0}}` / `visible: {{count > 0}}` 条件表达式（`interp` 唯一求值器），隐藏节点既不渲染也不占页宽；`text` / `color` 等属性除整值插值外补齐复合表达式求值。
+- **业务回退**：`req_tab_strip` 声明 `pages: {{open_tabs}}`，`ReqTabItem` 增 `dirty` 字段，用 `TabItemLayout` 内 `hidden: {{dirty == 0}}` 渲染 `.dirty-dot`；`req_tab` 的 Params / Headers / History 计数由 `TabPage { data-params-count: ... }` / `header_vars` 驱动 `pill` 子件并以 `hidden: {{count == 0}}` 显隐；删除 `sync_req_tab_widget()` 中的命令式 `with_tab_by_id` / `TabDynamicPage` 拼装。
+- **验收单测**：`ui::widget_factory::advice33_tab_declarative_pages_tests::declarative_pages_drive_tab_pages_and_header_vars`、`tab::item_header_template_tests::item_template_hidden_and_visible_expressions_follow_page_vars`。
+
+---
+
 ## 归档完成
 
-30 条已全部解除，`advice.md` 不再保留阻塞条目。框架侧修复与业务回退指引一一对应，无遗留框架缺口。
+33 条已全部解除，`advice.md` 阻塞清单已清空并移除。框架侧修复与业务回退指引一一对应，无遗留框架缺口。

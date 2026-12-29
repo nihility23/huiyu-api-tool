@@ -15,7 +15,7 @@ path = "src/main.rs"
 # 本地自绘 GUI 框架
 huiyu-gui = { path = "../huiyu-gui/huiyu-gui" }
 # 本地 ORM / 数据库映射工具（仅启用 SQLite）
-huiyu-db-mapper = { path = "../huiyu-db-mapper/huiyu-db-mapper", features = ["sqlite"] }
+huiyu-db-mapper = { version = "0.1.5", features = ["sqlite"] }
 
 # HTTP 客户端（纯 Rust TLS，无系统 OpenSSL 依赖）
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2"] }
