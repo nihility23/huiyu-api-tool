@@ -11,7 +11,6 @@ fn kv(k: &str, v: &str) -> KVItem {
     KVItem {
         id: format!("{k}-{v}"),
         enabled: 1,
-        checked: true,
         k: k.into(),
         v: v.into(),
     }

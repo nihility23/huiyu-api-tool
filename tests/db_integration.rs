@@ -80,7 +80,6 @@ async fn sqlite_schema_and_crud_roundtrip() {
     let env = vec![KVItem {
         id: "e1".into(),
         enabled: 1,
-        checked: true,
         k: "token".into(),
         v: "abc123".into(),
     }];
