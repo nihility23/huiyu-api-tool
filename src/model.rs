@@ -26,6 +26,14 @@ pub struct TreeNode {
     pub method_width: i32,
     /// 行模板 HLayout 间距：文件夹 6px、请求 4px
     pub row_space: i32,
+    /// 行尾「⋯」操作按钮是否隐藏（仅当前激活请求显示，对齐原型）
+    pub more_hidden: String,
+    /// 行底色（激活请求 var(--primary-light)，其余 transparent）
+    pub row_bg: String,
+    /// 行名称文字色（激活请求 var(--primary)，其余 var(--text)）
+    pub name_color: String,
+    /// 行名称字重（激活请求 550，其余 400）
+    pub name_weight: String,
     pub children: Vec<TreeNode>,
 }
 

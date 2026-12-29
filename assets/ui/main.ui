@@ -2,6 +2,7 @@ Include { src: "common/skin_styles.ui" }
 
 Window {
     title: "Huiyu API Tool"
+    icon: "assets/image/huiyu.png"
     width: 1440px
     height: 900px
     min-width: 1020px
@@ -28,15 +29,13 @@ Window {
                 height: match_parent
                 space: 10px
                 v-align: center
-                FrameLayout {
+                Image {
                     class: "skin-brand-logo"
+                    src: "assets/image/huiyu.png"
                     width: 30px
                     height: 30px
                     border-radius: 9px
-                    box-shadow: "0px 3px 10px color-mix(in srgb, var(--primary) 30%, transparent)"
-                    h-align: center
-                    v-align: center
-                    Label { text: "H" color: #ffffff font-size: 16px font-weight: bold background-color: transparent width: match_parent height: match_parent h-align: center v-align: center }
+                    fit: "cover"
                 }
                 VLayout {
                     width: 0
@@ -191,6 +190,7 @@ Window {
                             HLayout {
                                 height: 30px
                                 space: "{{row_space}}px"
+                                background-color: "{{row_bg}}"
                                 v-align: center
                                 Image { src: "{{icon}}" width: "{{icon_width}}px" height: 16px }
                                 Label {
@@ -203,8 +203,8 @@ Window {
                                     height: 18px
                                     h-align: center
                                 }
-                                Label { text: "{{name}}" font-size: 12.5px width: 0 weight: 1 }
-                                Button { text: "⋯" font-size: 12px background-color: #00000000 width: 20px height: 20px @click: "on_tree_more" }
+                                Label { text: "{{name}}" color: "{{name_color}}" font-weight: "{{name_weight}}" font-size: 12.5px width: 0 weight: 1 }
+                                Button { text: "⋯" font-size: 12px background-color: #00000000 width: 20px height: 20px hidden: "{{more_hidden}}" @click: "on_tree_more" }
                             }
                         }
                     }
@@ -249,6 +249,11 @@ Window {
                         pages: {{open_tabs}}
                         current: {{active_tab_index}}
                         background-color: "var(--surface-alt)"
+                        tab-bg-color: "var(--surface-alt)"
+                        tab-active-bg-color: "var(--surface)"
+                        tab-indicator-position: "top"
+                        tab-item-divider: true
+                        tab-text-active-color: "var(--title-strong)"
                         @change: "on_req_tab_change"
                         @close: "on_req_tab_close"
                         @add: "on_req_tab_add"
@@ -260,14 +265,13 @@ Window {
                                 Label {
                                     text: {{method}}
                                     color: {{method_color}}
-                                    background-color: {{method_bg}}
                                     font-size: 9px
                                     font-weight: bold
                                     width: 36px
                                     height: 18px
                                     h-align: center
                                 }
-                                Label { text: {{title}} font-size: 12px }
+                                Label { text: {{title}} color: "var(--title-strong)" font-size: 12px }
                                 Label {
                                     text: ""
                                     width: 5px
@@ -299,9 +303,16 @@ Window {
                             font-weight: bold
                             border-width: 1px
                             border-radius: 8px
-                            options: {{methods}}
                             value: {{method}}
                             @change: "on_method_change"
+                            Option { label: "GET" value: "GET" }
+                            Option { label: "POST" value: "POST" }
+                            Option { label: "PUT" value: "PUT" }
+                            Option { label: "PATCH" value: "PATCH" }
+                            Option { label: "DELETE" value: "DELETE" }
+                            Option { label: "HEAD" value: "HEAD" }
+                            Option { label: "OPTIONS" value: "OPTIONS" }
+                            Option { label: "TRACE" value: "TRACE" }
                         }
                         Input {
                             id: "url_input"
@@ -349,6 +360,7 @@ Window {
                                     height: match_parent
                                     tab-height: 38px
                                     tab-style: "line"
+                                    tab-bg-color: "var(--surface-alt)"
                                     background-color: "var(--surface)"
 
                                     TabItemLayout {
@@ -374,7 +386,7 @@ Window {
 
                                     TabPage {
                                         title: "Params"
-                                        data-count: "0"
+                                        data-count: {{params_count}}
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -398,7 +410,7 @@ Window {
                                                     Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
                                                     Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
                                                     Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
-                                                    Label { text: "" width: 40px height: 22px }
+                                                    Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
                                                 }
                                                 Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
                                                 ScrollView {
@@ -441,7 +453,7 @@ Window {
 
                                     TabPage {
                                         title: "Headers"
-                                        data-count: "0"
+                                        data-count: {{headers_count}}
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -465,7 +477,7 @@ Window {
                                                     Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
                                                     Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
                                                     Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
-                                                    Label { text: "" width: 40px height: 22px }
+                                                    Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
                                                 }
                                                 Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
                                                 ScrollView {
@@ -628,7 +640,7 @@ Window {
                                                     Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
                                                     Label { text: "变量名" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
                                                     Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
-                                                    Label { text: "" width: 40px height: 22px }
+                                                    Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
                                                 }
                                                 Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
                                                 ScrollView {
@@ -671,7 +683,7 @@ Window {
 
                                     TabPage {
                                         title: "历史"
-                                        data-count: "0"
+                                        data-count: {{history_count}}
                                         VLayout {
                                             width: match_parent
                                             height: match_parent
@@ -789,28 +801,69 @@ Window {
                                     }
                                     Label { class: "skin-muted" text: {{meta_text}} font-size: 11px width: 0 weight: 1 height: 22px }
                                     Label { class: "skin-mock-tag" text: "HTTP 响应" font-size: 10px width: wrap_content height: 20px padding-left: 7px padding-right: 7px border-width: 1px border-radius: 5px hidden: {{meta_text == ""}} }
+                                    Label { width: 0 weight: 1 height: 22px }
+                                    Button {
+                                        class: "skin-icon-btn"
+                                        icon: "assets/ui/common/icons/copy.svg"
+                                        icon-width: 14px
+                                        icon-height: 14px
+                                        width: 26px
+                                        height: 26px
+                                        border-radius: 6px
+                                        @click: "on_copy_response"
+                                    }
                                 }
                                 Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                VLayout {
+                                    class: "skin-pane"
+                                    width: match_parent
+                                    height: 0
+                                    weight: 1
+                                    justify-content: center
+                                    space: 10px
+                                    hidden: {{meta_text != ""}}
+                                    HLayout {
+                                        width: match_parent
+                                        height: 44px
+                                        justify-content: center
+                                        Image {
+                                            src: "assets/ui/common/icons/send-empty.svg"
+                                            width: 44px
+                                            height: 44px
+                                            fit: "contain"
+                                        }
+                                    }
+                                    Label { class: "skin-empty-title" text: "等待发送请求" font-size: 12px font-weight: bold width: wrap_content height: 20px h-align: center }
+                                    Label {
+                                        class: "skin-empty-desc"
+                                        text: "点击上方「发送」查看响应结果。内置模拟数据，无需后端即可完整体验交互。"
+                                        font-size: 11px
+                                        width: wrap_content
+                                        height: 34px
+                                        h-align: center
+                                    }
+                                }
                                 Tab {
                                     id: "resp_tab"
                                     class: "skin-pane"
                                     width: match_parent
                                     height: 0
                                     weight: 1
+                                    hidden: {{meta_text == ""}}
                                     tab-height: 36px
                                     tab-style: "line"
+                                    tab-bg-color: "var(--surface-alt)"
                                     background-color: "var(--surface)"
 
                                     TabTrailing {
                                         HLayout {
-                                            width: 118px
+                                            width: 58px
                                             height: 36px
                                             padding-right: 14px
                                             space: 4px
                                             justify-content: "end"
                                             v-align: center
-                                            Button { class: "skin-ghost-btn" text: {{pretty_toggle_text}} width: 44px height: 26px font-size: 11px border-radius: 6px hidden: {{meta_text == ""}} @click: "on_toggle_pretty" }
-                                            Button { class: "skin-icon-btn" icon: "assets/ui/common/icons/copy.svg" icon-width: 14px icon-height: 14px width: 26px height: 26px border-radius: 6px @click: "on_copy_response" }
+                                            Button { class: "skin-ghost-btn" text: {{pretty_toggle_text}} width: 44px height: 26px font-size: 11px border-radius: 6px @click: "on_toggle_pretty" }
                                         }
                                     }
 
@@ -825,6 +878,9 @@ Window {
                                             line-height: 18px
                                             text: {{response_body}}
                                             language: {{response_lang}}
+                                            show-line-numbers: false
+                                            breakpoint-gutter: false
+                                            current-line-color: "#00000000"
                                             readonly: true
                                         }
                                     }

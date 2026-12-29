@@ -8,7 +8,7 @@ Style { selector: ".skin-header-grad" background-color: "var(--header-gradient)"
 Style { selector: ".skin-bar" background-color: "var(--bar-bg)" }
 Style { selector: ".skin-surface" background-color: "var(--surface)" }
 Style { selector: ".skin-surface-alt" background-color: "var(--surface-alt)" }
-Style { selector: ".skin-scroll" background-color: "var(--surface-alt)" }
+Style { selector: ".skin-scroll" background-color: "var(--tile-bg)" }
 Style { selector: ".skin-card" background-color: "var(--surface)" border-width: 1px border-color: "var(--border)" }
 Style { selector: ".skin-divider" color: "var(--border)" }
 Style { selector: ".skin-text" color: "var(--text)" background-color: "var(--surface)" }

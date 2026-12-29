@@ -75,7 +75,7 @@ fn seed_skins(active: Skin) -> Vec<SkinItem> {
         .collect()
 }
 
-fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, String>) -> Vec<TreeNode> {
+fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, String>, active_id: &str) -> Vec<TreeNode> {
     let mut children: Vec<&ApiNodeEntity> = nodes
         .iter()
         .filter(|n| n.parent_id.as_deref().unwrap_or("") == parent)
@@ -112,6 +112,7 @@ fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, S
                 let (fg, bg) = Skin::method_tokens(&method);
                 (String::new(), 0, fg.into(), bg.into(), 40, 4)
             };
+            let is_active = !is_folder && id == active_id;
             TreeNode {
                 key: id.clone(),
                 name,
@@ -122,7 +123,11 @@ fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, S
                 method_bg,
                 method_width,
                 row_space,
-                children: build_tree(nodes, &id, methods),
+                more_hidden: if is_active { "false" } else { "true" }.into(),
+                row_bg: if is_active { "var(--primary-light)" } else { "transparent" }.into(),
+                name_color: if is_active { "var(--primary)" } else { "var(--text)" }.into(),
+                name_weight: if is_active { "550" } else { "400" }.into(),
+                children: build_tree(nodes, &id, methods, active_id),
             }
         })
         .collect()
@@ -182,6 +187,13 @@ pub struct MainView {
     /// 当前选中请求标签索引（`Tab { current: {{active_tab_index}} }`）
     #[default = "0"]
     pub active_tab_index: i32,
+    /// 请求子标签计数 pill（`TabPage { data-count: {{...}} }` 声明式驱动）
+    #[default = "0"]
+    pub params_count: i32,
+    #[default = "0"]
+    pub headers_count: i32,
+    #[default = "0"]
+    pub history_count: i32,
     #[default = "seed_methods()"]
     pub methods: Vec<String>,
     #[default = "GET"]
@@ -257,6 +269,23 @@ pub struct MainView {
 }
 
 impl MainView {
+    /// 同步树行的激活态样式与「⋯」显隐（对齐原型 `.tree-node.selected`）。
+    fn apply_tree_active(&mut self) {
+        fn walk(nodes: &mut [TreeNode], active: &str) {
+            for n in nodes {
+                let is_active = !n.method.is_empty() && n.key == active;
+                n.more_hidden = if is_active { "false" } else { "true" }.into();
+                n.row_bg = if is_active { "var(--primary-light)" } else { "transparent" }.into();
+                n.name_color = if is_active { "var(--primary)" } else { "var(--text)" }.into();
+                n.name_weight = if is_active { "550" } else { "400" }.into();
+                walk(&mut n.children, active);
+            }
+        }
+        let active = self.active_tab_key.clone();
+        walk(&mut self.tree, &active);
+        self.mark_dirty("tree");
+    }
+
     async fn refresh_tree(&mut self) {
         match (repository::load_nodes().await, repository::load_requests().await) {
             (Ok(nodes), Ok(requests)) => {
@@ -268,7 +297,8 @@ impl MainView {
                     .iter()
                     .filter_map(|r| r.id.clone().map(|id| (id, r.method.clone().unwrap_or_else(|| "GET".into()))))
                     .collect();
-                self.tree = build_tree(&nodes, "", &self.request_methods);
+                self.tree = build_tree(&nodes, "", &self.request_methods, &self.active_tab_key);
+                self.apply_tree_active();
                 let stats = count_stats(&nodes);
                 self.tree_title = format!("集合 · {} 个请求", stats.1);
                 self.tree_stats = format!("{} 个文件夹 · {} 个请求", stats.0, stats.1);
@@ -309,30 +339,13 @@ impl MainView {
         }
     }
 
-    /// 静态 `req_tab` 六页的逐页 `header_vars`（advice §23/§33）：Params / Headers / 历史计数 pill
-    /// 由 `TabItemLayout` 的 `{{count}}` + `hidden: {{count == 0}}` 声明式渲染。
-    /// 只刷新 header_vars，不重建页内容，避免编辑中输入框失焦。
-    fn sync_req_subtab_counts(&self) {
-        let counts = [
-            self.params.iter().filter(|k| k.enabled == 1).count(),
-            self.headers.iter().filter(|k| k.enabled == 1).count(),
-            0,
-            0,
-            0,
-            self.current_history.len(),
-        ];
-        let titles = ["Params", "Headers", "Body", "Auth", "环境变量", "历史"];
-        global_api::with_tab_by_id("req_tab", |tab| {
-            for (i, (title, count)) in titles.iter().zip(counts).enumerate() {
-                tab.set_tab_item_vars(
-                    i,
-                    HashMap::from([
-                        ("title".into(), (*title).into()),
-                        ("count".into(), count.to_string()),
-                    ]),
-                );
-            }
-        });
+    /// Params / Headers / 历史计数：纯模型派生字段，声明式驱动
+    /// `TabPage { data-count: {{...}} }` → `TabItemLayout` 的 `{{count}}` + `hidden: {{count == 0}}`。
+    /// 整树重建后随属性绑定重放，无需命令式反查控件。
+    fn refresh_subtab_counts(&mut self) {
+        self.params_count = self.params.iter().filter(|k| k.enabled == 1).count() as i32;
+        self.headers_count = self.headers.iter().filter(|k| k.enabled == 1).count() as i32;
+        self.history_count = self.current_history.len() as i32;
     }
 
     fn refresh_tabs(&mut self) {
@@ -398,10 +411,20 @@ impl MainView {
                     })
                     .collect();
                 self.current_history = items;
-                self.sync_req_subtab_counts();
+                self.refresh_subtab_counts();
             }
             Err(e) => tracing::error!("[History] 加载失败: {e}"),
         }
+    }
+
+    /// 认证区提示文案对齐原型：「当前解析值：<解析后的 Token>」或「未启用认证」。
+    fn refresh_auth_hint(&mut self) {
+        self.auth_hint = if self.auth_type == "bearer" {
+            let resolved = http_client::apply_vars(&self.auth_value, &self.env_vars);
+            format!("当前解析值：{}", if resolved.trim().is_empty() { "—" } else { resolved.as_str() })
+        } else {
+            "未启用认证".into()
+        };
     }
 
     async fn load_request_to_editor(&mut self, id: &str) {
@@ -426,8 +449,9 @@ impl MainView {
         self.auth_type = req.auth_type.unwrap_or_else(|| "none".into());
         self.auth_value = req.auth_value.unwrap_or_default();
         self.response_note = format!("已加载请求：{}", req.name.unwrap_or_default());
+        self.refresh_auth_hint();
         self.clear_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
 
     fn target_folder_id(&self) -> String {
@@ -551,6 +575,7 @@ impl MainView {
         }
         self.active_tab_key = id.into();
         self.sync_active_tab_index();
+        self.apply_tree_active();
         self.load_request_to_editor(id).await;
     }
 
@@ -601,6 +626,7 @@ impl MainView {
         if let Some(id) = first_request_id(&nodes) {
             self.open_request_tab(&id).await;
         }
+        self.refresh_subtab_counts();
         self.response_note = "就绪 · 点击「发送」发起请求，结果自动存入 SQLite".into();
     }
 
@@ -614,7 +640,9 @@ impl MainView {
         skin_store::apply(skin).await;
         self.active_skin = skin;
         self.skins = seed_skins(skin);
+        self.mark_dirty("skins");
         self.skin_name = skin.label().into();
+        self.mark_dirty("skin_name");
     }
 
     // ================= 集合树 =================
@@ -627,6 +655,7 @@ impl MainView {
             {
                 self.open_request_tab(&id).await;
             }
+            self.refresh_tree().await;
         }
     }
 
@@ -669,6 +698,7 @@ impl MainView {
         {
             self.active_tab_key = tab.key.clone();
             self.active_tab_index = idx as i32;
+            self.apply_tree_active();
             self.load_request_to_editor(&tab.key).await;
         }
     }
@@ -912,12 +942,14 @@ impl MainView {
     #[callback]
     async fn on_auth_type_change(&mut self, event: &Event) {
         self.auth_type = event_text(event);
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
 
     #[callback]
     async fn on_auth_value_input(&mut self, event: &Event) {
         self.auth_value = event_text(event);
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
 
@@ -941,19 +973,19 @@ impl MainView {
             item.enabled = if checked { 1 } else { 0 };
         }
         self.mark_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
     #[callback]
     async fn on_param_add(&mut self) {
         self.params.push(blank_kv());
         self.mark_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
     #[callback]
     async fn on_param_remove(&mut self, event: &Event) {
         Self::remove_kv_by_event(&mut self.params, event);
         self.mark_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
 
     // ---- Headers ----
@@ -976,30 +1008,32 @@ impl MainView {
             item.enabled = if checked { 1 } else { 0 };
         }
         self.mark_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
     #[callback]
     async fn on_header_add(&mut self) {
         self.headers.push(blank_kv());
         self.mark_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
     #[callback]
     async fn on_header_remove(&mut self, event: &Event) {
         Self::remove_kv_by_event(&mut self.headers, event);
         self.mark_active_tab_dirty();
-        self.sync_req_subtab_counts();
+        self.refresh_subtab_counts();
     }
 
     // ---- 环境变量 ----
     #[callback]
     async fn on_env_key_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.env_vars, event, "k", event_text(event));
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_value_input(&mut self, event: &Event) {
         Self::update_kv_by_event(&mut self.env_vars, event, "v", event_text(event));
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
     #[callback]
@@ -1010,16 +1044,19 @@ impl MainView {
         {
             item.enabled = if checked { 1 } else { 0 };
         }
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_add(&mut self) {
         self.env_vars.push(blank_kv());
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
     #[callback]
     async fn on_env_remove(&mut self, event: &Event) {
         Self::remove_kv_by_event(&mut self.env_vars, event);
+        self.refresh_auth_hint();
         self.mark_active_tab_dirty();
     }
 
