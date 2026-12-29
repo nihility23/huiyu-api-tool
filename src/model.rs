@@ -1,0 +1,153 @@
+//! 视图数据模型（供 `.ui` 的 `{{}}` / `$field` 绑定使用）。
+//!
+//! 颜色一律输出语义 token 名或状态码，不按皮肤拼接十六进制；
+//! 样式映射全部落在 `assets/ui/common/skin_styles.ui` 与 `Tree` 行模板。
+
+use huiyu_gui::huiyu_gui_macros::FieldAccessor;
+
+/// 集合树节点（多级文件夹 + 请求）；字段直接喂给 Tree 的行模板。
+#[derive(Clone, Debug, Default, FieldAccessor)]
+pub struct TreeNode {
+    #[key]
+    pub key: String,
+    /// 显示名（纯名称，图标与方法标签由行模板绘制）
+    pub name: String,
+    /// 文件夹行图标资源路径；请求行为空字符串（不自动绘图，配合 `auto-icon: false`）
+    pub icon: String,
+    /// 文件夹图标宽度 16px；请求行 0px（行模板尺寸按行插值）
+    pub icon_width: i32,
+    /// HTTP 方法文字；文件夹为空
+    pub method: String,
+    /// 方法徽标前景 token（如 `var(--m-get)`）；文件夹为 `transparent`
+    pub method_color: String,
+    /// 方法徽标底色 token（如 `var(--m-get-bg)`）；文件夹为 `transparent`
+    pub method_bg: String,
+    /// 方法徽标宽度 40px；文件夹 0px（不预留 GET/POST 胶囊宽度）
+    pub method_width: i32,
+    /// 行模板 HLayout 间距：文件夹 6px、请求 4px
+    pub row_space: i32,
+    pub children: Vec<TreeNode>,
+}
+
+/// 顶部打开的请求标签（页签外观由 `TabItemLayout` + 逐页 `header_vars` 渲染）。
+#[derive(Clone, Debug, Default, FieldAccessor)]
+pub struct ReqTabItem {
+    #[key]
+    pub key: String,
+    pub method: String,
+    pub title: String,
+}
+
+/// 历史记录卡片行（语义状态码由 Style 属性选择器着色）。
+#[derive(Clone, Debug, Default, FieldAccessor)]
+pub struct HistoryCard {
+    #[key]
+    pub key: String,
+    pub method: String,
+    pub url: String,
+    pub status: String,
+    /// 语义状态：`ok` / `warn` / `err`，颜色由 `.skin-hist-status[data-status=...]` 决定
+    pub data_status: String,
+    pub duration: String,
+    pub time: String,
+}
+
+/// 键值对行（Params / Headers / 环境变量）。
+#[derive(Clone, Debug, Default, FieldAccessor, serde::Serialize, serde::Deserialize)]
+pub struct KVItem {
+    #[key]
+    pub id: String,
+    /// 0/1 启用状态；Repeater 复选框以 `{{enabled == 1}}` 绑定
+    pub enabled: i32,
+    pub k: String,
+    pub v: String,
+}
+
+/// 历史记录行（保留供可见性订阅与兼容）。
+#[derive(Clone, Debug, Default, FieldAccessor)]
+pub struct HistoryRow {
+    #[key]
+    pub key: String,
+    pub time: String,
+    pub method: String,
+    pub status: String,
+    pub url: String,
+    pub duration: String,
+}
+
+/// 皮肤选择条项（选中环宽度由 Style `[selected=true]` 驱动）。
+#[derive(Clone, Debug, Default, FieldAccessor)]
+pub struct SkinItem {
+    #[key]
+    pub key: String,
+    pub label: String,
+    pub bg: String,
+    pub selected: bool,
+}
+
+/// 一次请求的完整输入。
+#[derive(Clone, Debug, Default)]
+pub struct RequestSpec {
+    pub id: String,
+    pub name: String,
+    pub method: String,
+    pub url: String,
+    pub params: Vec<KVItem>,
+    pub headers: Vec<KVItem>,
+    pub body_type: String,
+    pub body: String,
+    pub auth_type: String,
+    pub auth_value: String,
+}
+
+/// 一次请求的响应结果。
+#[derive(Clone, Debug, Default)]
+pub struct ResponseData {
+    pub status_code: i32,
+    pub status_text: String,
+    pub duration_ms: i64,
+    pub size_bytes: i64,
+    pub headers: String,
+    /// 美化后的 JSON 正文（用于默认展示）
+    pub body: String,
+    /// 原始未格式化正文（用于「原始 / 美化」切换）
+    pub raw_body: String,
+    pub error: String,
+}
+
+impl ResponseData {
+    pub fn status_label(&self) -> String {
+        if !self.error.is_empty() {
+            return "ERROR".into();
+        }
+        if self.status_code > 0 {
+            format!("{} {}", self.status_code, self.status_text)
+        } else {
+            "—".into()
+        }
+    }
+
+    /// 语义状态枚举，供 Style `[data-status=...]` 着色。
+    pub fn data_status(&self) -> &'static str {
+        if !self.error.is_empty() || self.status_code == 0 {
+            return "err";
+        }
+        if (200..300).contains(&self.status_code) {
+            "ok"
+        } else if (300..400).contains(&self.status_code) {
+            "warn"
+        } else {
+            "err"
+        }
+    }
+
+    pub fn size_label(&self) -> String {
+        if self.size_bytes < 1024 {
+            format!("{} B", self.size_bytes)
+        } else if self.size_bytes < 1024 * 1024 {
+            format!("{:.1} KB", self.size_bytes as f64 / 1024.0)
+        } else {
+            format!("{:.2} MB", self.size_bytes as f64 / (1024.0 * 1024.0))
+        }
+    }
+}

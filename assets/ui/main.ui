@@ -1,0 +1,885 @@
+Include { src: "common/skin_styles.ui" }
+
+Window {
+    title: "Huiyu API Tool"
+    width: 1440px
+    height: 900px
+    min-width: 1020px
+    min-height: 660px
+
+    VLayout {
+        width: match_parent
+        height: match_parent
+        space: 0
+        background-color: "var(--page)"
+
+        # ================= 顶部栏：品牌 + 换肤胶囊 + 就绪状态 =================
+        HLayout {
+            class: "skin-header"
+            width: match_parent
+            height: 56px
+            padding-left: 18px
+            padding-right: 18px
+            space: 12px
+            v-align: center
+
+            HLayout {
+                width: 250px
+                height: match_parent
+                space: 10px
+                v-align: center
+                FrameLayout {
+                    class: "skin-brand-logo"
+                    width: 30px
+                    height: 30px
+                    border-radius: 9px
+                    box-shadow: "0px 3px 10px color-mix(in srgb, var(--primary) 30%, transparent)"
+                    h-align: center
+                    v-align: center
+                    Label { text: "H" color: #ffffff font-size: 16px font-weight: bold background-color: transparent width: match_parent height: match_parent h-align: center v-align: center }
+                }
+                VLayout {
+                    width: 0
+                    height: match_parent
+                    weight: 1
+                    space: 2px
+                    justify-content: center
+                    Label { class: "skin-title" text: "Huiyu API Tool" font-size: 15px font-weight: bold width: wrap_content height: 20px }
+                    Label { class: "skin-muted" text: "免登录 · 多级集合 · 本地 SQLite" font-size: 11px width: wrap_content height: 16px }
+                }
+            }
+
+            HLayout {
+                width: 0
+                height: match_parent
+                weight: 1
+                justify-content: center
+                v-align: center
+                HLayout {
+                    class: "skin-skinbar"
+                    width: wrap_content
+                    height: 32px
+                    padding-left: 12px
+                    padding-right: 10px
+                    space: 8px
+                    border-width: 1px
+                    border-radius: 999px
+                    v-align: center
+                    Label { class: "skin-muted" text: "皮肤" font-size: 11px width: wrap_content height: wrap_content }
+                    Repeater {
+                        model: {{skins}}
+                        Button {
+                            class: "skin-skin-dot"
+                            text: ""
+                            width: 20px
+                            height: 20px
+                            circle: true
+                            background-color: {{bg}}
+                            selected: {{selected}}
+                            @click: "on_skin_click"
+                        }
+                    }
+                    Label { class: "skin-muted" text: {{skin_name}} font-size: 11px width: 46px height: wrap_content }
+                }
+            }
+
+            HLayout {
+                width: 250px
+                height: match_parent
+                space: 8px
+                justify-content: "end"
+                v-align: center
+                HLayout {
+                    class: "skin-badge-local"
+                    width: wrap_content
+                    height: 24px
+                    padding-left: 10px
+                    padding-right: 10px
+                    space: 6px
+                    border-radius: 999px
+                    v-align: center
+                    FrameLayout { width: 6px height: 6px border-radius: 3px background-color: "var(--success)" }
+                    Label { text: "已就绪 · 无需登录" font-size: 11px font-weight: medium width: wrap_content height: wrap_content }
+                }
+                Button {
+                    class: "skin-icon-btn"
+                    text: "?"
+                    width: 26px
+                    height: 26px
+                    font-size: 13px
+                    font-weight: bold
+                    border-radius: 6px
+                    @click: "on_show_help"
+                }
+            }
+        }
+        Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+
+        # ================= 主体：左侧集合树 + 右侧工作区 =================
+        Splitter {
+            width: match_parent
+            height: 0
+            weight: 1
+            direction: horizontal
+            ratio: 0.2
+            min-ratio: 0.16
+            max-ratio: 0.35
+            bar-thickness: 1
+
+            SplitterPanel {
+                min-width: 260px
+                VLayout {
+                    class: "skin-sidebar"
+                    width: match_parent
+                    height: match_parent
+                    space: 0
+                    background-color: "var(--sidebar-bg)"
+
+                    # ---- 集合标题 + 新建按钮 ----
+                    VLayout {
+                        width: match_parent
+                        height: wrap_content
+                        padding-left: 14px
+                        padding-right: 14px
+                        padding-top: 14px
+                        padding-bottom: 10px
+                        space: 10px
+                        HLayout {
+                            width: match_parent
+                            height: 22px
+                            space: 6px
+                            v-align: center
+                            Label { class: "skin-sidebar-title" text: {{tree_title}} font-size: 12px font-weight: bold width: 0 weight: 1 height: 22px }
+                            Button { class: "skin-secondary-btn" text: "+ 文件夹" width: 68px height: 22px font-size: 10.5px border-radius: 6px @click: "on_new_folder" }
+                            Button { class: "skin-primary-btn" text: "+ 请求" width: 58px height: 22px font-size: 10.5px border-radius: 6px @click: "on_new_request" }
+                        }
+                        Input {
+                            class: "skin-field"
+                            id: "tree_search"
+                            width: match_parent
+                            height: 30px
+                            border-width: 1px
+                            border-radius: 7px
+                            placeholder: "筛选集合 / 请求…"
+                            font-size: 12px
+                            prefix-icon: "assets/ui/common/icons/search.svg"
+                            prefix-icon-width: 14px
+                            prefix-icon-height: 14px
+                            clearable: true
+                            value: {{tree_filter}}
+                            @input: "on_tree_filter"
+                            @clear: "on_tree_filter_clear"
+                        }
+                    }
+
+                    # ---- 多级集合树：颜色与子件宽度按行插值，文件夹不预留方法胶囊宽度 ----
+                    Tree {
+                        id: "collection_tree"
+                        class: "skin-tree"
+                        width: match_parent
+                        height: 0
+                        weight: 1
+                        row-height: 30px
+                        indent-width: 15px
+                        auto-icon: false
+                        expanded-keys: {{tree_expanded_keys}}
+                        filter-text: {{tree_filter}}
+                        data: {{tree}}
+                        @click: "on_tree_click"
+                        @contextmenu: "on_tree_ctx"
+                        TreeItemLayout {
+                            HLayout {
+                                height: 30px
+                                space: "{{row_space}}px"
+                                v-align: center
+                                Image { src: "{{icon}}" width: "{{icon_width}}px" height: 16px }
+                                Label {
+                                    text: "{{method}}"
+                                    color: "{{method_color}}"
+                                    background-color: "{{method_bg}}"
+                                    font-size: 9px
+                                    font-weight: bold
+                                    width: "{{method_width}}px"
+                                    height: 18px
+                                    h-align: center
+                                }
+                                Label { text: "{{name}}" font-size: 12.5px width: 0 weight: 1 }
+                                Button { text: "⋯" font-size: 12px background-color: #00000000 width: 20px height: 20px @click: "on_tree_more" }
+                            }
+                        }
+                    }
+
+                    # ---- 集合统计与展开收起 ----
+                    HLayout {
+                        class: "skin-sidebar-foot"
+                        width: match_parent
+                        height: 36px
+                        padding-left: 14px
+                        padding-right: 14px
+                        space: 6px
+                        v-align: center
+                        Label { text: {{tree_stats}} font-size: 11px width: 0 weight: 1 height: 22px }
+                        Button { class: "skin-ghost-btn" text: "展开全部" width: 52px height: 22px font-size: 11px border-radius: 4px @click: "on_expand_all" }
+                        Button { class: "skin-ghost-btn" text: "收起全部" width: 52px height: 22px font-size: 11px border-radius: 4px @click: "on_collapse_all" }
+                    }
+                }
+            }
+
+            SplitterPanel {
+                min-width: 520px
+                VLayout {
+                    class: "skin-pane"
+                    width: match_parent
+                    height: match_parent
+                    space: 0
+                    background-color: "var(--surface)"
+
+                    # ---- 打开的请求标签栏（Tab 逐页复合 header + 内置关闭 / 追加） ----
+                    Tab {
+                        id: "req_tab_strip"
+                        class: "skin-tabs-bar"
+                        width: match_parent
+                        height: 38px
+                        tab-height: 38px
+                        tab-style: "line"
+                        tab-item-spacing: 0px
+                        tab-font-size: 12
+                        closable: true
+                        addable: true
+                        background-color: "var(--surface-alt)"
+                        @change: "on_req_tab_change"
+                        @close: "on_req_tab_close"
+                        @add: "on_req_tab_add"
+                        TabItemLayout {
+                            HLayout {
+                                height: 38px
+                                space: 6px
+                                v-align: center
+                                Label {
+                                    text: {{method}}
+                                    color: {{method_color}}
+                                    background-color: {{method_bg}}
+                                    font-size: 9px
+                                    font-weight: bold
+                                    width: 36px
+                                    height: 18px
+                                    h-align: center
+                                }
+                                Label { text: {{title}} font-size: 12px }
+                            }
+                        }
+                    }
+
+                    # ---- 请求地址栏 ----
+                    HLayout {
+                        class: "skin-request-bar"
+                        width: match_parent
+                        height: 60px
+                        padding-left: 16px
+                        padding-right: 16px
+                        space: 8px
+                        shrink-overflow: true
+                        v-align: center
+                        Select {
+                            id: "method_select"
+                            class: "skin-field"
+                            width: 116px
+                            height: 36px
+                            font-size: 12px
+                            font-weight: bold
+                            border-width: 1px
+                            border-radius: 8px
+                            options: {{methods}}
+                            value: {{method}}
+                            @change: "on_method_change"
+                        }
+                        Input {
+                            id: "url_input"
+                            class: "skin-field"
+                            width: 0
+                            height: 36px
+                            weight: 1
+                            font-size: 13px
+                            border-width: 1px
+                            border-radius: 8px
+                            placeholder: `输入 URL，支持 \{{baseUrl}}/api/users 形式变量`
+                            value: {{url}}
+                            @input: "on_url_input"
+                        }
+                        Button { class: "skin-primary-btn" text: "发送" width: 68px height: 30px font-size: 12px font-weight: bold border-radius: 6px @click: "on_send" }
+                        Button { class: "skin-secondary-btn" text: "保存" width: 60px height: 30px font-size: 12px border-radius: 6px @click: "on_save_request" }
+                        Button { class: "skin-secondary-btn" text: "新建" width: 60px height: 30px font-size: 12px border-radius: 6px @click: "on_new_standalone" }
+                    }
+                    Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+
+                    # ---- 请求 / 响应上下分栏 ----
+                    Splitter {
+                        width: match_parent
+                        height: 0
+                        weight: 1
+                        direction: vertical
+                        ratio: 0.52
+                        min-ratio: 0.24
+                        max-ratio: 0.78
+                        bar-thickness: 6
+
+                        # ===== 请求配置 =====
+                        SplitterPanel {
+                            min-height: 150px
+                            VLayout {
+                                class: "skin-pane"
+                                width: match_parent
+                                height: match_parent
+                                space: 0
+
+                                Tab {
+                                    id: "req_tab"
+                                    class: "skin-pane"
+                                    width: match_parent
+                                    height: match_parent
+                                    tab-height: 38px
+                                    tab-style: "line"
+                                    background-color: "var(--surface)"
+
+                                    TabPage {
+                                        title: "Params"
+                                        VLayout {
+                                            width: match_parent
+                                            height: match_parent
+                                            padding: 14px
+                                            space: 0
+                                            VLayout {
+                                                class: "skin-kv-table"
+                                                width: match_parent
+                                                height: 0
+                                                weight: 1
+                                                border-width: 1px
+                                                border-radius: 8px
+                                                HLayout {
+                                                    class: "skin-kv-head"
+                                                    width: match_parent
+                                                    height: 32px
+                                                    padding-left: 10px
+                                                    padding-right: 10px
+                                                    space: 6px
+                                                    v-align: center
+                                                    Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
+                                                    Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
+                                                    Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
+                                                    Label { text: "" width: 40px height: 22px }
+                                                }
+                                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                                ScrollView {
+                                                    class: "skin-scroll"
+                                                    width: match_parent
+                                                    height: 0
+                                                    weight: 1
+                                                    VLayout {
+                                                        width: match_parent
+                                                        height: wrap_content
+                                                        space: 0
+                                                        Repeater {
+                                                            model: {{params}}
+                                                            HLayout {
+                                                                width: match_parent
+                                                                height: 36px
+                                                                padding-left: 10px
+                                                                padding-right: 10px
+                                                                space: 6px
+                                                                v-align: center
+                                                                CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_param_toggle" }
+                                                                Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "参数名" value: {{k}} @input: "on_param_key_input" }
+                                                                Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "参数值" value: {{v}} @input: "on_param_value_input" }
+                                                                Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_param_remove" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HLayout {
+                                                width: match_parent
+                                                height: 32px
+                                                space: 10px
+                                                v-align: center
+                                                Button { class: "skin-secondary-btn" text: "+ 添加参数" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_param_add" }
+                                                Label { class: "skin-muted" text: "Query 参数会拼接到 URL 中，支持 {{变量名}}" width: 0 weight: 1 height: 22px font-size: 11px }
+                                            }
+                                        }
+                                    }
+
+                                    TabPage {
+                                        title: "Headers"
+                                        VLayout {
+                                            width: match_parent
+                                            height: match_parent
+                                            padding: 14px
+                                            space: 0
+                                            VLayout {
+                                                class: "skin-kv-table"
+                                                width: match_parent
+                                                height: 0
+                                                weight: 1
+                                                border-width: 1px
+                                                border-radius: 8px
+                                                HLayout {
+                                                    class: "skin-kv-head"
+                                                    width: match_parent
+                                                    height: 32px
+                                                    padding-left: 10px
+                                                    padding-right: 10px
+                                                    space: 6px
+                                                    v-align: center
+                                                    Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
+                                                    Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
+                                                    Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
+                                                    Label { text: "" width: 40px height: 22px }
+                                                }
+                                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                                ScrollView {
+                                                    class: "skin-scroll"
+                                                    width: match_parent
+                                                    height: 0
+                                                    weight: 1
+                                                    VLayout {
+                                                        width: match_parent
+                                                        height: wrap_content
+                                                        space: 0
+                                                        Repeater {
+                                                            model: {{headers}}
+                                                            HLayout {
+                                                                width: match_parent
+                                                                height: 36px
+                                                                padding-left: 10px
+                                                                padding-right: 10px
+                                                                space: 6px
+                                                                v-align: center
+                                                                CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_header_toggle" }
+                                                                Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "Header 名" value: {{k}} @input: "on_header_key_input" }
+                                                                Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "Header 值" value: {{v}} @input: "on_header_value_input" }
+                                                                Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_header_remove" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HLayout {
+                                                width: match_parent
+                                                height: 32px
+                                                space: 10px
+                                                v-align: center
+                                                Button { class: "skin-secondary-btn" text: "+ 添加请求头" width: 98px height: 22px font-size: 10.5px border-radius: 6px @click: "on_header_add" }
+                                                Label { class: "skin-muted" text: "支持 {{变量名}} 与常用鉴权头" width: 0 weight: 1 height: 22px font-size: 11px }
+                                            }
+                                        }
+                                    }
+
+                                    TabPage {
+                                        title: "Body"
+                                        VLayout {
+                                            width: match_parent
+                                            height: match_parent
+                                            padding: 14px
+                                            space: 10px
+                                            HLayout {
+                                                width: match_parent
+                                                height: 32px
+                                                space: 10px
+                                                v-align: center
+                                                Label { class: "skin-muted" text: "Body 类型：" width: 76px height: 24px font-size: 12px }
+                                                Select {
+                                                    class: "skin-field"
+                                                    width: 160px
+                                                    height: 32px
+                                                    font-size: 12px
+                                                    border-width: 1px
+                                                    border-radius: 7px
+                                                    value: {{body_type}}
+                                                    @change: "on_body_type_change"
+                                                    Option { label: "none" value: "none" }
+                                                    Option { label: "JSON" value: "json" }
+                                                    Option { label: "raw" value: "raw" }
+                                                    Option { label: "form-urlencoded" value: "form" }
+                                                }
+                                                Label { class: "skin-muted" text: "支持 {{变量名}} 引用环境变量" width: 0 weight: 1 height: 22px font-size: 11px }
+                                            }
+                                            TextArea {
+                                                id: "body_input"
+                                                class: "skin-code"
+                                                width: match_parent
+                                                height: 0
+                                                weight: 1
+                                                font-size: 12px
+                                                border-width: 1px
+                                                border-radius: 8px
+                                                text: {{body}}
+                                                @input: "on_body_input"
+                                            }
+                                        }
+                                    }
+
+                                    TabPage {
+                                        title: "Auth"
+                                        VLayout {
+                                            width: match_parent
+                                            height: match_parent
+                                            padding: 14px
+                                            space: 12px
+                                            HLayout {
+                                                width: match_parent
+                                                height: 32px
+                                                space: 10px
+                                                v-align: center
+                                                Label { class: "skin-muted" text: "认证方式：" width: 76px height: 24px font-size: 12px }
+                                                Select {
+                                                    class: "skin-field"
+                                                    width: 160px
+                                                    height: 32px
+                                                    font-size: 12px
+                                                    border-width: 1px
+                                                    border-radius: 7px
+                                                    value: {{auth_type}}
+                                                    @change: "on_auth_type_change"
+                                                    Option { label: "无认证" value: "none" }
+                                                    Option { label: "Bearer Token" value: "bearer" }
+                                                }
+                                            }
+                                            HLayout {
+                                                width: match_parent
+                                                height: 34px
+                                                space: 10px
+                                                hidden: {{auth_type == "none"}}
+                                                v-align: center
+                                                Label { class: "skin-muted" text: "Token：" width: 76px height: 24px font-size: 12px }
+                                                Input {
+                                                    class: "skin-field"
+                                                    width: 0
+                                                    height: 32px
+                                                    weight: 1
+                                                    font-size: 12px
+                                                    border-width: 1px
+                                                    border-radius: 7px
+                                                    placeholder: "Bearer Token（支持 {{变量名}}）"
+                                                    value: {{auth_value}}
+                                                    @input: "on_auth_value_input"
+                                                }
+                                            }
+                                            Label { class: "skin-muted" text: {{auth_hint}} width: match_parent height: 22px font-size: 11px }
+                                        }
+                                    }
+
+                                    TabPage {
+                                        title: "环境变量"
+                                        VLayout {
+                                            width: match_parent
+                                            height: match_parent
+                                            padding: 14px
+                                            space: 0
+                                            VLayout {
+                                                class: "skin-kv-table"
+                                                width: match_parent
+                                                height: 0
+                                                weight: 1
+                                                border-width: 1px
+                                                border-radius: 8px
+                                                HLayout {
+                                                    class: "skin-kv-head"
+                                                    width: match_parent
+                                                    height: 32px
+                                                    padding-left: 10px
+                                                    padding-right: 10px
+                                                    space: 6px
+                                                    v-align: center
+                                                    Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
+                                                    Label { text: "变量名" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
+                                                    Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
+                                                    Label { text: "" width: 40px height: 22px }
+                                                }
+                                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                                ScrollView {
+                                                    class: "skin-scroll"
+                                                    width: match_parent
+                                                    height: 0
+                                                    weight: 1
+                                                    VLayout {
+                                                        width: match_parent
+                                                        height: wrap_content
+                                                        space: 0
+                                                        Repeater {
+                                                            model: {{env_vars}}
+                                                            HLayout {
+                                                                width: match_parent
+                                                                height: 36px
+                                                                padding-left: 10px
+                                                                padding-right: 10px
+                                                                space: 6px
+                                                                v-align: center
+                                                                CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_env_toggle" }
+                                                                Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "变量名" value: {{k}} @input: "on_env_key_input" }
+                                                                Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "变量值" value: {{v}} @input: "on_env_value_input" }
+                                                                Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_env_remove" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HLayout {
+                                                width: match_parent
+                                                height: 32px
+                                                space: 10px
+                                                v-align: center
+                                                Button { class: "skin-secondary-btn" text: "+ 添加变量" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_env_add" }
+                                                Label { class: "skin-muted" text: "在 URL / Header / Body 中用 {{变量名}} 引用 · 保存在本地 SQLite" width: 0 weight: 1 height: 22px font-size: 11px }
+                                            }
+                                        }
+                                    }
+
+                                    TabPage {
+                                        title: "历史"
+                                        VLayout {
+                                            width: match_parent
+                                            height: match_parent
+                                            padding: 14px
+                                            space: 0
+                                            VLayout {
+                                                width: match_parent
+                                                height: 0
+                                                weight: 1
+                                                space: 6px
+                                                ScrollView {
+                                                    class: "skin-scroll"
+                                                    width: match_parent
+                                                    height: 0
+                                                    weight: 1
+                                                    VLayout {
+                                                        width: match_parent
+                                                        height: wrap_content
+                                                        space: 6px
+                                                        Repeater {
+                                                            model: {{history_cards}}
+                                                            HLayout {
+                                                                class: "skin-kv-table"
+                                                                width: match_parent
+                                                                height: 38px
+                                                                padding-left: 10px
+                                                                padding-right: 10px
+                                                                space: 8px
+                                                                border-width: 1px
+                                                                border-radius: 7px
+                                                                v-align: center
+                                                                Label {
+                                                                    class: "skin-hist-method"
+                                                                    data-method: {{method}}
+                                                                    text: {{method}}
+                                                                    font-size: 9.5px
+                                                                    font-weight: bold
+                                                                    width: 42px
+                                                                    height: 20px
+                                                                    h-align: center
+                                                                }
+                                                                Label { text: {{url}} font-size: 11.5px width: 0 weight: 1 height: 24px elide: "end" }
+                                                                Label {
+                                                                    class: "skin-hist-status"
+                                                                    data-status: {{data_status}}
+                                                                    text: {{status}}
+                                                                    font-size: 11px
+                                                                    font-weight: bold
+                                                                    width: 48px
+                                                                    height: 24px
+                                                                    h-align: center
+                                                                }
+                                                                Label { class: "skin-muted" text: {{duration}} font-size: 11px width: 58px height: 24px h-align: right }
+                                                                Label { class: "skin-muted" text: {{time}} font-size: 11px width: 74px height: 24px h-align: right }
+                                                                Button { class: "skin-ghost-btn" text: "查看" width: 42px height: 22px font-size: 10.5px border-radius: 4px @click: "on_history_card_click" }
+                                                            }
+                                                            Empty {
+                                                                Label {
+                                                                    class: "skin-empty-desc"
+                                                                    text: "暂无请求历史 · 点击「发送」后，请求与响应会记录在这里"
+                                                                    width: match_parent
+                                                                    height: 36px
+                                                                    font-size: 12px
+                                                                    h-align: center
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HLayout {
+                                                width: match_parent
+                                                height: 30px
+                                                space: 10px
+                                                v-align: center
+                                                Button { class: "skin-secondary-btn" text: "清空历史" width: 78px height: 22px font-size: 10.5px border-radius: 6px @click: "on_clear_history" }
+                                                Label { class: "skin-muted" text: "点击任意历史行可查看当时的响应内容" width: 0 weight: 1 height: 22px font-size: 11px }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        # ===== 响应区 =====
+                        SplitterPanel {
+                            min-height: 140px
+                            VLayout {
+                                class: "skin-pane"
+                                width: match_parent
+                                height: match_parent
+                                space: 0
+
+                                HLayout {
+                                    class: "skin-response-head"
+                                    width: match_parent
+                                    height: 42px
+                                    padding-left: 16px
+                                    padding-right: 16px
+                                    space: 10px
+                                    v-align: center
+                                    Label { class: "skin-title" text: "响应" font-size: 12px font-weight: bold width: wrap_content height: 24px }
+                                    Label {
+                                        class: "skin-status-pill"
+                                        data-status: {{data_status}}
+                                        text: {{status_label}}
+                                        font-size: 11px
+                                        font-weight: bold
+                                        width: wrap_content
+                                        height: 22px
+                                        padding-left: 9px
+                                        padding-right: 9px
+                                        border-radius: 6px
+                                        hidden: {{meta_text == ""}}
+                                    }
+                                    Label { class: "skin-muted" text: {{meta_text}} font-size: 11px width: 0 weight: 1 height: 22px }
+                                    Label { class: "skin-mock-tag" text: "HTTP 响应" font-size: 10px width: wrap_content height: 20px padding-left: 7px padding-right: 7px border-width: 1px border-radius: 5px hidden: {{meta_text == ""}} }
+                                }
+                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                Tab {
+                                    id: "resp_tab"
+                                    class: "skin-pane"
+                                    width: match_parent
+                                    height: 0
+                                    weight: 1
+                                    tab-height: 36px
+                                    tab-style: "line"
+                                    background-color: "var(--surface)"
+
+                                    TabTrailing {
+                                        HLayout {
+                                            width: 118px
+                                            height: 36px
+                                            padding-right: 14px
+                                            space: 4px
+                                            justify-content: "end"
+                                            v-align: center
+                                            Button { class: "skin-ghost-btn" text: {{pretty_toggle_text}} width: 44px height: 26px font-size: 11px border-radius: 6px hidden: {{meta_text == ""}} @click: "on_toggle_pretty" }
+                                            Button { class: "skin-icon-btn" text: "⧉" width: 26px height: 26px font-size: 13px border-radius: 6px @click: "on_copy_response" }
+                                        }
+                                    }
+
+                                    TabPage {
+                                        title: "Body"
+                                        TextArea {
+                                            id: "response_body_view"
+                                            class: "skin-code"
+                                            width: match_parent
+                                            height: match_parent
+                                            font-size: 12px
+                                            border-width: 0
+                                            text: {{response_body}}
+                                            readonly: true
+                                        }
+                                    }
+                                    TabPage {
+                                        title: "Headers"
+                                        TextArea {
+                                            id: "response_headers_view"
+                                            class: "skin-code"
+                                            width: match_parent
+                                            height: match_parent
+                                            font-size: 12px
+                                            border-width: 0
+                                            text: {{response_headers}}
+                                            readonly: true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    # ================= 浮层：内置按钮栏的命名对话框与树右键菜单 =================
+    Dialog {
+        name: "name_dialog"
+        class: "skin-dialog"
+        title: {{dlg_title}}
+        width: 380px
+        height: 190px
+        modal: true
+        confirm-text: "确定"
+        cancel-text: "取消"
+        button-width: 74px
+        button-font-size: 11.5px
+        confirm-color: "var(--primary)"
+        cancel-color: "var(--tile-bg)"
+        @confirm: "on_dlg_confirm"
+        @cancel: "on_dlg_cancel"
+        VLayout {
+            width: match_parent
+            height: match_parent
+            padding: 16px
+            space: 10px
+            Label { class: "skin-dialog-body" text: {{dlg_hint}} font-size: 12px width: match_parent height: 22px }
+            Input {
+                id: "dlg_name_input"
+                class: "skin-field"
+                width: match_parent
+                height: 34px
+                font-size: 13px
+                border-width: 1px
+                border-radius: 7px
+                value: {{dlg_input}}
+                @input: "on_dlg_input"
+            }
+        }
+    }
+
+    Dialog {
+        name: "help_dialog"
+        class: "skin-dialog"
+        title: "使用说明"
+        width: 380px
+        height: 210px
+        modal: true
+        show-cancel: false
+        confirm-text: "知道了"
+        button-width: 74px
+        button-font-size: 11.5px
+        confirm-color: "var(--primary)"
+        @confirm: "on_help_close"
+        Label {
+            class: "skin-dialog-body"
+            text: "免登录直接进入工作区；顶部可实时切换 4 套皮肤（对齐源码色板），左侧集合树支持任意深度多级文件夹，右键节点可新建子文件夹 / 请求、重命名与删除。点击「发送」会发起真实 HTTP 请求并写入本地 SQLite 历史记录。"
+            font-size: 12px
+            line-height: 20px
+            multiline: true
+            width: match_parent
+            height: 100px
+        }
+    }
+
+    ContextMenu {
+        name: "tree_menu"
+        close-on-click-outside: true
+        ContextMenuItem { label: "新建子文件夹" icon: "assets/ui/common/icons/folder-plus.svg" }
+        ContextMenuItem { label: "新建请求" icon: "assets/ui/common/icons/file-plus.svg" }
+        ContextMenuSeparator {}
+        ContextMenuItem { label: "重命名" icon: "assets/ui/common/icons/edit.svg" }
+        ContextMenuItem { label: "删除" icon: "assets/ui/common/icons/trash.svg" }
+        @select: "on_tree_menu_select"
+    }
+}

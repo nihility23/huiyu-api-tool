@@ -1,0 +1,184 @@
+# huiyu-gui 框架缺陷已修复归档（对应 `advice.md` 已完成条目）
+
+记录来源：从 `advice.md` 逐条落地到 `huiyu-gui` 框架层后归档。原条目编号保持不变，便于与业务层回退清单、发布总结逐条对照。
+
+**归档范围**：原 `advice.md` 共 30 条，**30 条全部完成**（1–30）；`advice.md` 已清空阻塞条目。
+
+**归属版本**：`huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
+
+---
+
+## 一、主题、样式与 token 系统（1–10）
+
+### 1. 启动期 token 未注册，首屏 `var(--token)` 不展开
+- **框架修复**：颜色解析统一收口到 `huiyu-gui-core/src/ui/builder.rs::parse_color`，遇到 `var(--token)` 即按当前 `style_tokens()` 展开；`set_style_tokens` 首次安装时即对已注册视图重放声明式与 inline 样式并请求全量重绘，token 晚于 `.ui` 解析安装也能在缓存树上展开。
+- **业务回退**：删除 `skin_store::prepare_startup()` 及 `configure()` 中的提前安装调用。
+- **验收单测**：`style_sheet::tests::late_token_install_expands_on_cached_tree_replay`、`color_token_and_mix_tests::parse_color_expands_style_tokens_and_color_mix`。
+
+### 2. inline 颜色压过 `Style` class 的 token 重放
+- **框架修复**：`huiyu-gui-ui/src/tree/style.rs` 的 `StyleRule` 增加 `important` 集合与 `strip_important`，声明 `background-color: "var(--primary) !important"` 的 Style 规则按 CSS 口径压过普通 inline，且 inline 中的 `var(--token)` 本身随 token 表重放。普通 inline 仍保持 `inline > #id > .class > tag > theme` 优先级，运行期 `{{}}` 绑定永不被 class 覆盖。
+- **业务回退**：主题色可写 inline `var(--token)`，需压过 inline 的场景在 Style 规则加 `!important`，不再禁写 inline 主题色或显式写 `transparent` 防覆盖。
+- **验收单测**：`style::tests::important_style_rule_overrides_inline_and_replays_tokens`、`style::tests::inline_var_tokens_replay_on_theme_change`。
+
+### 3. inline `var(--...)` 与 class 重复书写
+- **框架修复**：明确 inline 契约——inline `var(--token)` 由 `expand_inline_style_tokens` / `apply_styles_with_tokens` 按当前 token 表参与首屏展开与换肤重放，不必为「首屏怕不生效」在 class 之外重复声明。
+- **业务回退**：删除同一属性上的冗余 `background-color: "var(--surface)"` 重复写法。
+
+### 4. `box-shadow` 不支持 token / `color-mix`
+- **框架修复**：`STYLE_PROPS` / `ALL_STYLE_PROPS` 纳入 `box-shadow`；`parse_color` 新增 CSS `color-mix(in srgb, <color> [pct%], <color> [pct%])` 与 `rgb()/rgba()` 解析（支持 `var(--token)` 与 `transparent`，按顶层逗号切分不被内部逗号干扰；混合按预乘 alpha 口径，`transparent` 不压暗主色），`parse_box_shadow_str` 复用它。阴影色随 Style 与 token 重放。
+- **业务回退**：`box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 30%, transparent)` 可直接声明，不再为每套皮肤硬编码十六进制阴影。
+- **验收单测**：`color_token_and_mix_tests::parse_color_expands_style_tokens_and_color_mix`。
+
+### 5. 换肤胶囊选中环颜色硬编码
+- **框架修复**：`border-color` 属 `STYLE_PROPS` 且走统一 `parse_color`，支持 `var(--text)` 并随换肤重放。
+- **业务回退**：选中描边改 `var(--text)`。
+
+### 6. 历史卡片次要文字色硬编码
+- **框架修复**：文本 `color` 同样走统一 `parse_color` + Style token 重放，Repeater 内的 Label 不例外。
+- **业务回退**：次要文字改 `var(--text-muted)`。
+
+### 7. 方法徽标颜色在静态 PNG 资源中与色板双源维护
+- **框架修复**：Tree 行模板的 `color` / `background-color` / 伪类色支持行数据插值与 `var(--token)`（见第 11 条），业务层可用纯文本 + 语义色类渲染徽标，不再依赖预生成 PNG。
+- **业务回退**：删除 `{m,md}_*.png` 徽标、生成脚本与 `method_badge()` 皮肤路径映射。
+
+### 8. 换肤胶囊的样式与状态由 ViewModel 手工计算
+- **框架修复**：`Style` 选择器支持属性 / 状态选择器 `[selected=true]`、`[data-status=ok]`（与 `.class` / `#id` / 后代链组合，权重等价于 class）；`RadioGroup` 已有 `options: {{list}}` / `value: {{v}}` 绑定与 `get_selected_value()`。选中态的背景 / 描边宽度完全由 Style 按 `selected` 状态驱动。
+- **业务回退**：删除 `SkinItem { bg, ring, active, border_width }` 等 UI 派生字段与 `on_skin_click` 中的列表重算。
+- **验收单测**：`style::tests::attribute_selector_matches_data_and_state_attrs`。
+
+### 9. 状态徽标与响应状态色由 ViewModel 按皮肤重算并 inline 绑定
+- **框架修复**：`Style` 属性选择器 `[data-status=ok]` / `[data-method=post]` 可直接匹配 Repeater 烘焙出的状态属性，颜色映射全部落在声明式 `Style` + `var(--token)`，视图模型只输出语义枚举值。
+- **业务回退**：删除 `status_color` / `status_pill_bg` / `method_color` / `method_bg` 等按皮肤拼十六进制的字段，改用 `data-status` / `data-method` + 语义 class。
+- **验收单测**：`style::tests::attribute_selector_matches_data_and_state_attrs`。
+
+### 10. 换肤后必须由业务层手动逐个刷新各区域
+- **框架修复**：新增 `style_sheet::on_style_tokens_changed` / `StyleTokensListener`（Drop 自动注销）主题变更订阅，回调在 `STYLE_TOKENS` / `VIEW_REGISTRY` 锁外执行，集中失效无法用 `var(--token)` 表达的派生资源；`set_style_tokens` 已自动重放声明式样式与 inline token 并发起全量重绘。
+- **业务回退**：删除 `on_skin_click` 里逐区（skins / tree / history / open_tabs / status_label）颜色重算，改为一次 token 安装 + 订阅者集中处理。
+- **验收单测**：`style_sheet::tests::token_change_listener_notifies_and_unsubscribes`。
+
+---
+
+## 二、`Tree` 组件（11–16、30）
+
+### 11. 行模板不支持颜色插值
+- **框架修复**：`Tree::resolve_template_color` 统一解析 `AttrValue::Color` / `String` / `Interpolation` / `Template` / `Expression`，支持 `{{field}}` / `$field` / `$row.field` / `var(--token)`；`render_hlayout_item`、`render_label_at`、`render_button_at`（含 hover 色）全部改走它。
+- **业务回退**：删除预生成带文字 PNG 徽标与色板双源维护。
+- **验收单测**：`tree::tests::row_template_color_interpolates_fields_and_bare_dollar_fields`。
+
+### 12. 行模板自定义字段语法与常规绑定不一致
+- **框架修复**：`Tree::resolve_template_with_data` 在既有 `$index` / `$key` / `$name` / `$row.field` / `{{field}}` 之外补齐裸 `$field`（仅当行数据确有该字段时替换，未命中原样保留，零回归）。
+- **业务回退**：行模板可统一使用 `{{field}}` 或 `$field`。
+- **验收单测**：同上。
+
+### 13. 节点 `icon` 字段触发隐式自动绘图并挤占模板
+- **框架修复**：Tree 新增 `auto-icon` 属性（默认 `true` 保历史语义），设 `false` 后 `node_icon_room` 恒 0、`node_icon_path` 自动绘图跳过，业务可自由使用 `icon` 字段名承载徽标文本等数据。
+- **业务回退**：`TreeNode.badge` 改回 `icon` 并加 `auto-icon: false`。
+- **验收单测**：`tree::tests::auto_icon_false_disables_implicit_icon_field_hijack`。
+
+### 14. 行内按钮点击不携带屏幕坐标，右键菜单位置被硬编码
+- **框架修复**：`Event::pointer_pos: Option<(f32, f32)>` 统一携带鼠标窗口逻辑坐标，由 `WidgetRegistry::handle_mouse_click` / `handle_mouse_dbclick` / `handle_context_menu` 三条派发链回填（含浮层作用域入口）。
+- **业务回退**：删除 `168.0 + row * 30.0` 布局常量硬编码，回调直接读 `event.pointer_pos` 锚定菜单。
+- **验收单测**：`mouse_session_rebuild_tests::mouse_events_carry_pointer_pos`。
+
+### 15. `@contextmenu` 事件未携带目标节点 key
+- **框架修复**：`Tree::node_data_at_point(x, y)` 按与绘制同源的命中判据反查落点节点；`WidgetRegistry::tree_node_at_point` 与 `WidgetFactory::enrich_event_context` 在事件派发入口以 `try_lock` 补 `Event::target_node_key` / `target_node_data`（回调可 `downcast_ref` 取行结构）。
+- **业务回退**：删除 `peek_widget_by_id::<Tree>("collection_tree", |t| t.get_selected_key())` 兜底。
+- **验收单测**：`advice_event_context_tests::pointer_event_carries_tree_node_key_and_data`。
+
+### 16. 运行期无法数据驱动「展开全部 / 收起全部」
+- **框架修复**：Tree 新增可绑定属性 `expand-level`（数字，0 = 全部收起，n = 展开至第 n 层）与 `expanded-keys`（逗号分隔 key 列表，自动展开祖先路径），两者均做同值短路避免冲掉用户手点展开；新增 `Tree::expand_by_key`。
+- **业务回退**：删除 `with_tree_by_id(...).expand_all()` / `collapse_all()` 命令式调用。
+- **验收单测**：`tree::tests::bindable_expand_level_and_expanded_keys`。
+
+### 30. `Tree` 行模板子件尺寸不支持按行插值
+- **框架修复**：`calc_hlayout_child_positions` 接收行上下文 `RowDataCtx`，`size_or_row` 对子件 `width` / `height` 与行 `space` 支持 `{{field}}` / `$field` 数值插值，绘制与 `get_clicked_child` 命中共用同一算式（画在哪就点在哪）。未声明插值时逐位回退 `layout_util::size_or`。
+- **业务回退**：删除 `folder_badge.png` 画布偏移与固定 40px 徽标槽，文件夹行直接写 `width: "{{badge_width}}"` 收为 16px。
+- **验收单测**：`tree::tests::row_template_size_interpolates_per_row_fields`。
+
+---
+
+## 三、`Select` 与 `Repeater`（17–20）
+
+### 17. `Select { options: {{list}} }` 动态绑定不生效，产生死代码
+- **框架修复**：确认 `#[view]` 宏为 `Vec<String>` / `Vec<T: SelectOption>` 自动生成 `get_select_options`，`WidgetFactory::sync_view_data_inner` 在视图数据回灌时同步至 Select/RadioGroup；对标量字段误绑 `options:` 增加定向诊断（不再静默留空下拉框）。
+- **业务回退**：恢复 `options: {{methods}}`，删除内联静态 `Option` 与 `MethodOption` / `seed_methods()` / `methods` 死代码。
+- **验收单测**：`select_options_binding::select_options_binding_syncs_from_view_data`。
+
+### 18. `Repeater` 不支持条件 / 三元表达式，迫使 ViewModel 派生大量「纯 UI 字段」
+- **框架修复**：`repeater::bake_attr_value` 的表达式局部烘值从仅识别 `index` 扩展到本行可解出的全部字段，且覆盖所有属性键（视图字段原样保留交视图级绑定兜底），支持 `{{checked ? "#409EFF" : "transparent"}}`、`{{done && show ? 1 : 0}}` 等行/视图混写条件与三元；`collect_template_fields` 同步把全部表达式的行字段计入变更签名；`expand_repeaters_in` 支持 `Empty { ... }` 空列表占位模板（非空不展开）。
+- **业务回退**：删除 `KVItem.checked`、`SkinItem.border_width`、`ReqTabItem.tab_indicator`、`history_has_items`、`status_idle` 等派生字段。
+- **验收单测**：`repeater::tests::bake_ternary_expression_with_row_field_partially`、`repeater::tests::bake_hidden_expression_partially_when_mixing_row_and_view_fields`。
+
+### 19. `Repeater` 内 `Rectangle.background-color` 绑定不渲染
+- **框架修复**：`create_widget_inner` 新增 `"Rectangle" | "VLayout"` 共用建件臂，复用 VLayout 的背景 / 边框 / 圆角 / `box-shadow` / token 绑定管线；`catalog.rs` 登记 `Rectangle` 属性白名单。
+- **业务回退**：指示线改回 `Rectangle { background-color: {{tab_indicator}} }`，不再用无文本 `Label` 冒充。
+- **验收单测**：`mouse_session_rebuild_tests::rectangle_widget_supports_background_color_binding`。
+
+### 20. `Repeater` 行事件需全局 API 反查行数据
+- **框架修复**：`WidgetFactory::repeater_item_snapshot` + `enrich_event_context` 在事件派发入口统一补 `Event::repeater_item_key` / `repeater_item_index` / `repeater_item_data`（与 `global_api::repeater_item_field` 同源快照，跨树重建存活）。
+- **业务回退**：删除 10 处 `global_api::repeater_item_field(event.widget_id, ...)` 反查，回调直接读 `event.repeater_item_*`。
+- **验收单测**：`advice_event_context_tests::repeater_event_carries_row_key_index_and_data`。
+
+---
+
+## 四、布局、组件与文案（21、22、25、26）
+
+### 21. `HLayout` 固定宽度溢出只告警、不收缩
+- **框架修复**：顺序流容器新增 `shrink-overflow: true`，对主轴显式定长子件按可用空间等比收缩并同步结果盒（`weight` / `match_parent` / `wrap_content` 语义不变）；溢出告警附带父容器 id 与溢出子件清单（站点 + 尺寸 + 起点，最多 5 条），并提示 `shrink-overflow` 选项。未声明时几何逐位不变。
+- **业务回退**：移除手算的标签宽度收敛常量（172 → 156 → 36+110+22），或按需在容器显式声明 `shrink-overflow: true`。
+- **验收单测**：`locate::tests::shrink_overflow_scales_fixed_children_to_fit`。
+
+### 22. `.ui` 字面量 `{{变量}}` 被当作绑定表达式
+- **框架修复**：`interp::render_template` 与 `fields_of_binding` 支持 `\{{` / `\{` / `\\` 转义，反引号模板中写 `` `请填写 \{{变量名}}` `` 即渲染字面 `{{变量名}}` 且不登记绑定、不出诊断；双引号串本就是字面量口径保持不变。
+- **业务回退**：恢复提示文案中的 `{{变量}}` 示例（加反斜杠转义）。
+- **验收单测**：`interp::tests::escaped_double_braces_render_literally_and_register_no_fields`。
+
+### 25. `Dialog` 默认按钮栏样式不可定制，被迫关闭内置按钮
+- **框架修复**：Dialog 已具备 `confirm-text` / `cancel-text` / `show-cancel` / `button-width` / `button-font-size` / `confirm-color` / `cancel-color`；本版将后四项纳入 `STYLE_PROPS` / `ALL_STYLE_PROPS`，`Style` 类可直接定制内置按钮栏尺寸与配色并随 token 重放。
+- **业务回退**：去掉 `show-buttons: false` 与手工拼装的「取消 / 确定」「知道了」HLayout + Button，改用 `Style` 类 + 文案属性。
+
+### 26. `ContextMenuItem` 图标只能用 Unicode 字符
+- **框架修复**：`ContextMenuItem.icon` 支持 `.svg` / `.png` / `.jpg` / `.jpeg` / `.webp` 资源路径，经 `asset_image::load_rgba` 光栅化后按 16×16 内居中绘制；非资源路径仍按字形文本绘制，零回归。
+- **业务回退**：`icon: "▣" "＋" "✎" "✕"` 改为 SVG 资源路径，消除跨平台字形差异。
+
+### 23. 顶部请求标签栏放弃 `Tab` 组件，手工拼装
+- **框架修复**：`TabItemLayout` / `TabLabelTemplate` 升级为逐页复合 header 模板：
+  - `TabPage` 新增 `header_vars`（DSL `TabPage { data-method: "GET" }`，或命令式 `tab.set_tab_item_vars(i, vars)`）；`TabDynamicPage.vars` 同步驱动 header 与内容模板；
+  - `TabControl::instantiate_item_template` 在渲染前按页实例化整棵模板子树，支持 `{{title}}` / `{{field}}` / `$field` / `$row.field` / `${field}` 与整值 `{{field}}` 插值；标签宽度按逐页变量重新估算；
+  - header 模板 `Label` 支持 `background-color` 与 `var(--token)` / `color-mix`（统一走 `parse_color`），配合 `TabItemLayout` 内的 `HLayout` + 徽标 + 标题 + `tab-style: "line"` 选中指示线即可组合「方法徽标 + 标题 + 关闭 × + 顶部 2px 指示线」；
+  - `TabItemLayout` / `TabLabelTemplate` / `TabLeading` / `TabTrailing` 一并登记为布局与工厂模板跳过标签，杜绝对模板子树建幽灵 widget。
+- **业务回退**：用 `Tab { closable: true; tab-style: "line"; TabItemLayout { ... } }` 替换 `Repeater` + `VLayout` + `Label` + `Image` + 多 `Button` 手拼标签栏；逐页方法徽标改用 `data-method` / `set_tab_item_vars`，不再自行维护选中态与指示线。
+- **验收单测**：`tab::item_header_template_tests::item_template_instantiates_per_page_vars_and_title`、`header_vars_support_dollar_and_row_dot_forms`、`data_dynamic_pages_carry_vars_to_header`。
+
+### 24. 响应子标签栏右侧无法挂载附加操作
+- **框架修复**：`Tab` 新增 `TabLeading` / `TabTrailing` 插槽（命令式 `set_leading_slot` / `set_trailing_slot`）：
+  - `strip_rect()` / `strip_main_extent()` 自动扣除左右插槽长度，页签滚动、溢出箭头、+ 按钮与命中全部落在页区；`strip_full_rect()` 供条带底色、分界线与插槽绘制覆盖完整宽度；
+  - `render_slots` 在滚动裁剪区之外绘制插槽子节点，`slot_click_handler_at` 按同一几何命中 `@click` 并派发 Click 事件；
+  - 未声明插槽时几何与绘制逐位不变。
+- **业务回退**：把「原始 / 美化」与复制按钮移回 `Tab { TabTrailing { Button { ... } } }`，删除响应头 HLayout 右侧的临时外挂。
+- **验收单测**：`tab::slot_tests::trailing_slot_reserves_strip_space_and_hits_child_handlers`、`leading_slot_offsets_page_strip_and_hits_handler`。
+
+---
+
+## 五、宏与状态（27、28）
+
+### 27. `#[view("...")]` 宏强制 `#[state]` 字段类型实现 `Default`
+- **框架修复**：`field_default_lit` / `meta_default_lit` 兼容 `#[default = "字面量"]` 与 `#[state(default = "Skin::Blue")]`；`field_default_inits` 对路径 / 构造表达式直接落为 Rust 字段初值，不再要求字段类型实现 `Default` 或 `FromStr`。
+- **业务回退**：移除业务枚举 `Skin` 的 `Default` 派生。
+- **验收单测**：`view_default_and_init_tests::field_default_lit_reads_state_default_alias`。
+
+### 28. `#[state] bool` 在 `on_init()` 中设为 `true` 后仍表现为默认 `false`
+- **框架核实**：`#[view]` 生成的 `new()` 严格按「`Self::default()` 完成全部字段初值 → 立即调用一次 `v.on_init()`」顺序执行，`on_init()` 赋值不会被后续默认值覆盖。
+- **业务回退**：把 `response_raw_mode` 反转语义改回直观的 `response_pretty`（在 `on_init()` 中赋 `true`）。
+- **既有门禁**：`view_default_and_init_tests::default_and_on_init_independent_signals`、`huiyu-gui-example/src/view/m106_stack_layout_pages.rs::on_init_seeds_hint_at_new`。
+
+### 29. 平台能力需业务层直接调用 `global_api` 过程式接口
+- **框架修复**：新增 `huiyu-gui-core/src/common/named_overlay.rs`（`DialogName` / `MenuName` 零开销强类型句柄 + `show_dialog` / `hide_dialog` / `toggle_dialog` / `popup_menu` 转发门面）与 `const fn overlay_name_declared` / `assert_overlay_name_in_ui`（编译期扫描 `.ui` 源串的 `name:` / `ui-name:` 声明）；`huiyu-gui-macros` 新增 `#[overlay_names(ui = "...")]` 属性宏，在枚举变体上以 `#[dialog("...")]` / `#[menu("...")]` 声明浮层，生成 `dialog_name()` / `menu_name()` / `show()` / `hide()` / `toggle()` / `popup(x, y)` / `ALL`，并在编译期 `include_str!` 校验名称存在且无重复——名称与 `.ui` 失配从运行期静默失效变为 `cargo check` 硬错误。
+- **业务回退**：把 `"name_dialog"` / `"help_dialog"` / `"tree_menu"` 等魔法字符串收进一个 `#[overlay_names(ui = "assets/ui/main.ui")]` 枚举，所有弹窗/菜单调用改为 `AppOverlay::NameDialog.show()` / `AppOverlay::TreeMenu.popup(x, y)`。
+- **验收单测**：`common::named_overlay::tests::typed_handles_and_const_name_check`、`huiyu-gui-example/src/lib.rs::named_overlay_tests::overlay_names_generate_typed_handles_and_compile_time_check`（真实 `.ui` 编译期校验）。
+
+---
+
+## 归档完成
+
+30 条已全部解除，`advice.md` 不再保留阻塞条目。框架侧修复与业务回退指引一一对应，无遗留框架缺口。

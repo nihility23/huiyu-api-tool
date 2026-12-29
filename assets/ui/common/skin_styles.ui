@@ -1,0 +1,104 @@
+# 语义样式表：所有随皮肤变化的颜色统一引用 var(--token)，色值真源在 src/skin_store.rs。
+# 切换皮肤时 set_style_tokens 重放规则到已建组件，不重建 widget。
+# 布局尺寸、圆角、阴影写在组件 inline；本表只承载换肤色与字阶。
+
+Style { selector: ".skin-page" background-color: "var(--page)" }
+Style { selector: ".skin-header" background-color: "var(--header-bg)" }
+Style { selector: ".skin-header-grad" background-color: "var(--header-gradient)" }
+Style { selector: ".skin-bar" background-color: "var(--bar-bg)" }
+Style { selector: ".skin-surface" background-color: "var(--surface)" }
+Style { selector: ".skin-surface-alt" background-color: "var(--surface-alt)" }
+Style { selector: ".skin-scroll" background-color: "var(--surface-alt)" }
+Style { selector: ".skin-card" background-color: "var(--surface)" border-width: 1px border-color: "var(--border)" }
+Style { selector: ".skin-divider" color: "var(--border)" }
+Style { selector: ".skin-text" color: "var(--text)" background-color: "var(--surface)" }
+Style { selector: ".skin-muted" color: "var(--text-muted)" background-color: "var(--surface)" }
+Style { selector: ".skin-title" color: "var(--title-strong)" background-color: "var(--header-bg)" }
+Style { selector: ".skin-side-label" color: "var(--side-muted)" background-color: "var(--sidebar-bg)" }
+Style { selector: ".skin-side-text" color: "var(--side-text)" background-color: "var(--sidebar-bg)" }
+Style { selector: ".skin-accent" color: "var(--primary)" background-color: "var(--surface)" }
+Style { selector: ".skin-accent-soft" color: "var(--primary)" background-color: "var(--primary-light)" }
+
+# ---- 按钮：对齐原型缩小后的规范（标准 26px / 请求栏 30px / 小按钮 22px / 图标 26×26 / 圆角 6px） ----
+Style { selector: ".skin-primary-btn" background-color: "var(--primary)" border-color: "var(--primary)" color: "var(--on-primary)" hover-background-color: "var(--primary-hover)" hover-border-color: "var(--primary-hover)" pressed-background-color: "var(--primary-pressed)" pressed-border-color: "var(--primary-pressed)" }
+Style { selector: ".skin-secondary-btn" background-color: "var(--tile-bg)" border-color: "var(--border)" color: "var(--text)" hover-background-color: "var(--primary-light)" hover-border-color: "var(--primary-border)" hover-color: "var(--primary)" pressed-background-color: "var(--primary-light)" pressed-border-color: "var(--primary-border)" pressed-color: "var(--primary)" }
+Style { selector: ".skin-danger-btn" background-color: "transparent" border-color: "transparent" color: "var(--danger)" hover-background-color: "var(--danger-light)" hover-border-color: "transparent" hover-color: "var(--danger)" }
+Style { selector: ".skin-ghost-btn" background-color: "transparent" border-color: "transparent" color: "var(--text-muted)" hover-background-color: "var(--sidebar-hover)" hover-border-color: "transparent" hover-color: "var(--primary)" }
+Style { selector: ".skin-icon-btn" background-color: "transparent" border-color: "transparent" color: "var(--text-muted)" hover-background-color: "var(--sidebar-hover)" hover-border-color: "transparent" hover-color: "var(--primary)" }
+Style { selector: ".skin-field" background-color: "var(--tile-bg)" color: "var(--text)" border-color: "var(--border)" }
+Style { selector: ".skin-panel" background-color: "var(--panel-bg)" }
+Style { selector: ".skin-panel-text" color: "var(--panel-text)" background-color: "var(--panel-bg)" }
+
+# ---- 顶栏 ----
+Style { selector: ".skin-brand-logo" background-color: "var(--primary)" color: "var(--on-primary)" }
+Style { selector: ".skin-skinbar" background-color: "var(--surface-alt)" border-color: "var(--border)" }
+Style { selector: ".skin-skin-dot" background-color: "var(--surface-alt)" border-width: 0px border-color: "transparent" }
+Style { selector: ".skin-skin-dot[selected=true]" border-width: 2px border-color: "var(--text)" }
+Style { selector: ".skin-badge-local" background-color: "var(--success-light)" color: "var(--success)" }
+
+# ---- 集合栏 ----
+Style { selector: ".skin-sidebar" background-color: "var(--sidebar-bg)" }
+Style { selector: ".skin-sidebar-title" color: "var(--title-strong)" background-color: "var(--sidebar-bg)" }
+Style { selector: ".skin-sidebar-foot" color: "var(--side-muted)" background-color: "var(--sidebar-bg)" }
+Style { selector: ".skin-tree" background-color: "var(--sidebar-bg)" color: "var(--side-text)" }
+
+# ---- 请求标签栏 / 地址栏 / 子标签栏 ----
+Style { selector: ".skin-tabs-bar" background-color: "var(--surface-alt)" border-color: "var(--border)" }
+Style { selector: ".skin-req-tab" background-color: "var(--surface-alt)" color: "var(--text-muted)" hover-background-color: "var(--sidebar-hover)" hover-color: "var(--text)" }
+Style { selector: ".skin-req-tab-active" background-color: "var(--surface)" color: "var(--title-strong)" }
+Style { selector: ".skin-request-bar" background-color: "var(--surface)" }
+Style { selector: ".skin-subtabs" background-color: "var(--surface-alt)" }
+Style { selector: ".skin-pane" background-color: "var(--surface)" }
+
+# ---- 表格 / 编辑器 ----
+Style { selector: ".skin-kv-table" background-color: "var(--tile-bg)" border-color: "var(--border)" }
+Style { selector: ".skin-kv-head" background-color: "var(--surface-alt)" color: "var(--text-muted)" }
+Style { selector: ".skin-code" background-color: "var(--tile-bg)" color: "var(--text)" border-color: "var(--border)" }
+Style { selector: ".skin-empty-title" color: "var(--side-text)" background-color: "var(--surface)" }
+Style { selector: ".skin-empty-desc" color: "var(--text-muted)" background-color: "var(--surface)" }
+
+# ---- 响应区 ----
+Style { selector: ".skin-response-head" background-color: "var(--surface-alt)" }
+Style { selector: ".skin-mock-tag" background-color: "var(--tile-bg)" color: "var(--text-muted)" border-color: "var(--border)" }
+Style { selector: ".skin-json-key" color: "var(--primary)" background-color: "var(--tile-bg)" }
+Style { selector: ".skin-json-str" color: "var(--success)" background-color: "var(--tile-bg)" }
+Style { selector: ".skin-json-num" color: "var(--warning)" background-color: "var(--tile-bg)" }
+
+# ---- 弹窗 ----
+Style { selector: ".skin-modal" background-color: "var(--tile-bg)" border-color: "var(--border)" }
+Style { selector: ".skin-modal-head" color: "var(--title-strong)" background-color: "var(--tile-bg)" }
+Style { selector: ".skin-modal-body" color: "var(--text-muted)" background-color: "var(--tile-bg)" }
+Style { selector: ".skin-modal-foot" background-color: "var(--surface-alt)" }
+
+# ---- 状态图标 ----
+Style { selector: ".skin-icon-success" color: "var(--success)" background-color: "var(--success-light)" }
+Style { selector: ".skin-icon-warning" color: "var(--warning)" background-color: "var(--warning-light)" }
+Style { selector: ".skin-icon-danger" color: "var(--danger)" background-color: "var(--danger-light)" }
+Style { selector: ".skin-success" color: "var(--success)" background-color: "var(--surface)" }
+Style { selector: ".skin-warning" color: "var(--warning)" background-color: "var(--surface)" }
+Style { selector: ".skin-danger" color: "var(--danger)" background-color: "var(--surface)" }
+
+# ---- 方法标签（四套皮肤独立色值，由 skin_store.rs 下发 token） ----
+Style { selector: ".skin-m-get" color: "var(--m-get)" background-color: "var(--m-get-bg)" }
+Style { selector: ".skin-m-post" color: "var(--m-post)" background-color: "var(--m-post-bg)" }
+Style { selector: ".skin-m-put" color: "var(--m-put)" background-color: "var(--m-put-bg)" }
+Style { selector: ".skin-m-patch" color: "var(--m-patch)" background-color: "var(--m-patch-bg)" }
+Style { selector: ".skin-m-delete" color: "var(--m-delete)" background-color: "var(--m-delete-bg)" }
+
+# ---- 语义状态选择器（advice §9：ViewModel 只输出语义枚举，颜色全在声明式样式层） ----
+Style { selector: ".skin-status-pill[data-status=ok]" color: "var(--success)" background-color: "var(--success-light)" }
+Style { selector: ".skin-status-pill[data-status=warn]" color: "var(--warning)" background-color: "var(--warning-light)" }
+Style { selector: ".skin-status-pill[data-status=err]" color: "var(--danger)" background-color: "var(--danger-light)" }
+Style { selector: ".skin-hist-status[data-status=ok]" color: "var(--success)" }
+Style { selector: ".skin-hist-status[data-status=warn]" color: "var(--warning)" }
+Style { selector: ".skin-hist-status[data-status=err]" color: "var(--danger)" }
+Style { selector: ".skin-hist-method[data-method=GET]" color: "var(--m-get)" background-color: "var(--m-get-bg)" }
+Style { selector: ".skin-hist-method[data-method=POST]" color: "var(--m-post)" background-color: "var(--m-post-bg)" }
+Style { selector: ".skin-hist-method[data-method=PUT]" color: "var(--m-put)" background-color: "var(--m-put-bg)" }
+Style { selector: ".skin-hist-method[data-method=PATCH]" color: "var(--m-patch)" background-color: "var(--m-patch-bg)" }
+Style { selector: ".skin-hist-method[data-method=DELETE]" color: "var(--m-delete)" background-color: "var(--m-delete-bg)" }
+
+# ---- 对话框内置按钮栏（advice §25） ----
+Style { selector: ".skin-dialog" confirm-color: "var(--primary)" cancel-color: "var(--tile-bg)" button-width: 74px button-font-size: 11.5px }
+Style { selector: ".skin-dialog-head" color: "var(--title-strong)" background-color: "var(--tile-bg)" }
+Style { selector: ".skin-dialog-body" color: "var(--text-muted)" background-color: "var(--tile-bg)" }

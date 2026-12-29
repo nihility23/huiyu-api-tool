@@ -1,0 +1,28 @@
+[package]
+name = "huiyu-api-tool"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "huiyu_api_tool"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "huiyu-api-tool"
+path = "src/main.rs"
+
+[dependencies]
+# 本地自绘 GUI 框架
+huiyu-gui = { path = "../huiyu-gui/huiyu-gui" }
+# 本地 ORM / 数据库映射工具（仅启用 SQLite）
+huiyu-db-mapper = { path = "../huiyu-db-mapper/huiyu-db-mapper", features = ["sqlite"] }
+
+# HTTP 客户端（纯 Rust TLS，无系统 OpenSSL 依赖）
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

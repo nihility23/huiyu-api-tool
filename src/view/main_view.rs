@@ -1,0 +1,1073 @@
+//! 主视图模型：集合树、请求编辑、发送、历史、换肤。
+//!
+//! 所有颜色由 `var(--token)` + 语义 Style 选择器驱动；事件上下文直接读
+//! `Event::pointer_pos` / `target_node_key` / `repeater_item_*`，不在业务层反查控件或硬编码坐标。
+
+use std::collections::HashMap;
+
+use huiyu_gui::common::{Value, value};
+use huiyu_gui::core::common::global_api;
+use huiyu_gui::core::component::widget::tab::TabDynamicPage;
+use huiyu_gui::core::event::Event;
+use huiyu_gui::core::platform::clipboard_put;
+use huiyu_gui::huiyu_gui_macros::{overlay_names, view, view_impl};
+
+use crate::db::entities::{ApiHistoryEntity, ApiNodeEntity, ApiRequestEntity};
+use crate::db::repository;
+use crate::http_client;
+use crate::model::{HistoryCard, HistoryRow, KVItem, ReqTabItem, RequestSpec, ResponseData, SkinItem, TreeNode};
+use crate::skin_store::{self, Skin};
+
+const METHODS: [&str; 8] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"];
+
+/// 类型安全的浮层句柄：编译期校验名称在 `assets/ui/main.ui` 中确有声明（advice §29）。
+#[overlay_names(ui = "../../assets/ui/main.ui")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum AppOverlay {
+    #[dialog("name_dialog")]
+    NameDialog,
+    #[dialog("help_dialog")]
+    HelpDialog,
+    #[menu("tree_menu")]
+    TreeMenu,
+}
+
+fn event_text(event: &Event) -> String {
+    event
+        .value
+        .as_ref()
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn blank_kv() -> KVItem {
+    KVItem {
+        id: repository::new_id(),
+        enabled: 1,
+        k: String::new(),
+        v: String::new(),
+    }
+}
+
+fn seed_skins(active: Skin) -> Vec<SkinItem> {
+    skin_store::ALL
+        .iter()
+        .map(|s| SkinItem {
+            key: s.name().into(),
+            label: s.label().into(),
+            bg: s.chip_color().into(),
+            selected: *s == active,
+        })
+        .collect()
+}
+
+fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, String>) -> Vec<TreeNode> {
+    let mut children: Vec<&ApiNodeEntity> = nodes
+        .iter()
+        .filter(|n| n.parent_id.as_deref().unwrap_or("") == parent)
+        .collect();
+    children.sort_by_key(|n| {
+        (
+            n.node_type.as_deref() != Some("folder"),
+            n.sort_order.unwrap_or(0),
+            n.name.clone().unwrap_or_default(),
+        )
+    });
+    children
+        .into_iter()
+        .map(|n| {
+            let id = n.id.clone().unwrap_or_default();
+            let name = n.name.clone().unwrap_or_default();
+            let is_folder = n.node_type.as_deref() == Some("folder");
+            let method = if is_folder {
+                String::new()
+            } else {
+                methods.get(&id).cloned().unwrap_or_else(|| "GET".into())
+            };
+            // 文件夹行只画 16px 图标，方法徽标宽 0，不预留 GET/POST 胶囊间隙（advice §30）
+            let (icon, icon_width, method_color, method_bg, method_width, row_space) = if is_folder {
+                (
+                    "assets/ui/common/icons/folder.svg".into(),
+                    16,
+                    "transparent".into(),
+                    "transparent".into(),
+                    0,
+                    6,
+                )
+            } else {
+                let (fg, bg) = Skin::method_tokens(&method);
+                (String::new(), 0, fg.into(), bg.into(), 40, 4)
+            };
+            TreeNode {
+                key: id.clone(),
+                name,
+                icon,
+                icon_width,
+                method,
+                method_color,
+                method_bg,
+                method_width,
+                row_space,
+                children: build_tree(nodes, &id, methods),
+            }
+        })
+        .collect()
+}
+
+fn all_folder_keys(tree: &[TreeNode]) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in tree {
+        if n.method.is_empty() {
+            out.push(n.key.clone());
+            out.extend(all_folder_keys(&n.children));
+        }
+    }
+    out
+}
+
+/// 生成 `expanded-keys` 表达式：追加不可命中的哨兵键，保证重复点击「展开全部」时
+/// 绑定值仍变化，不被 Tree 的同值短路吞掉，也不必命令式反查实例（advice §16）。
+fn expanded_keys_spec(tree: &[TreeNode], nonce: u64) -> String {
+    let mut keys = all_folder_keys(tree);
+    keys.push(format!("__expand_{nonce}__"));
+    keys.join(",")
+}
+
+fn first_request_id(nodes: &[ApiNodeEntity]) -> Option<String> {
+    nodes
+        .iter()
+        .find(|n| n.node_type.as_deref() == Some("request"))
+        .and_then(|n| n.id.clone())
+}
+
+fn count_stats(nodes: &[ApiNodeEntity]) -> (usize, usize) {
+    let folders = nodes.iter().filter(|n| n.node_type.as_deref() == Some("folder")).count();
+    let requests = nodes.iter().filter(|n| n.node_type.as_deref() == Some("request")).count();
+    (folders, requests)
+}
+
+#[view("ui/main.ui")]
+pub struct MainView {
+    // ---- 绑定字段 ----
+    pub tree: Vec<TreeNode>,
+    pub tree_filter: String,
+    pub tree_title: String,
+    pub tree_stats: String,
+    /// 数据驱动 Tree 展开（配合 `auto-icon: false`）
+    pub tree_expanded_keys: String,
+    pub skins: Vec<SkinItem>,
+    pub skin_name: String,
+    pub open_tabs: Vec<ReqTabItem>,
+    pub methods: Vec<String>,
+    pub method: String,
+    pub url: String,
+    pub params: Vec<KVItem>,
+    pub headers: Vec<KVItem>,
+    pub body_type: String,
+    pub body: String,
+    pub auth_type: String,
+    pub auth_value: String,
+    pub env_vars: Vec<KVItem>,
+    pub status_label: String,
+    /// 语义状态 `ok` / `warn` / `err`，由 Style `[data-status=...]` 着色
+    pub data_status: String,
+    pub meta_text: String,
+    pub response_body: String,
+    pub response_headers: String,
+    /// 响应体「原始 / 美化」切换按钮文案（原型：美化态显示「原始」）
+    pub pretty_toggle_text: String,
+    pub auth_hint: String,
+    pub history: Vec<HistoryRow>,
+    pub history_cards: Vec<HistoryCard>,
+    pub dlg_title: String,
+    pub dlg_hint: String,
+    pub dlg_input: String,
+    // ---- 内部状态（#[state] 不参与 DSL 绑定臂生成） ----
+    #[state]
+    pub current_request_id: String,
+    #[state]
+    pub ctx_node_id: String,
+    #[state]
+    pub dlg_mode: String,
+    #[state]
+    pub dlg_target_id: String,
+    #[state]
+    pub dlg_parent_id: String,
+    #[state]
+    pub current_response: ResponseData,
+    #[state]
+    pub response_raw: String,
+    #[state(default = "true")]
+    pub response_pretty: bool,
+    #[state]
+    pub response_note: String,
+    #[state]
+    pub current_history: Vec<ApiHistoryEntity>,
+    #[state]
+    pub node_map: HashMap<String, ApiNodeEntity>,
+    #[state]
+    pub request_methods: HashMap<String, String>,
+    #[state(default = "Skin::Blue")]
+    pub active_skin: Skin,
+    #[state]
+    pub active_tab_key: String,
+    #[state]
+    pub expand_nonce: u64,
+    #[state]
+    pub collapse_nonce: u64,
+}
+
+impl MainView {
+    fn on_init(&mut self) {
+        self.method = "GET".into();
+        self.body_type = "none".into();
+        self.auth_type = "none".into();
+        self.status_label = String::new();
+        self.data_status = String::new();
+        self.meta_text = String::new();
+        self.pretty_toggle_text = "原始".into();
+        self.auth_hint = "未启用认证".into();
+        self.tree_title = "集合".into();
+        self.tree_stats = String::new();
+        self.tree_expanded_keys = String::new();
+        self.skin_name = Skin::Blue.label().into();
+        self.params = vec![blank_kv()];
+        self.headers = vec![blank_kv()];
+        self.env_vars = vec![blank_kv()];
+        self.skins = seed_skins(Skin::Blue);
+        self.methods = METHODS.iter().map(|m| (*m).into()).collect();
+    }
+
+    async fn refresh_tree(&mut self) {
+        match (repository::load_nodes().await, repository::load_requests().await) {
+            (Ok(nodes), Ok(requests)) => {
+                self.node_map = nodes
+                    .iter()
+                    .filter_map(|n| n.id.clone().map(|id| (id, n.clone())))
+                    .collect();
+                self.request_methods = requests
+                    .iter()
+                    .filter_map(|r| r.id.clone().map(|id| (id, r.method.clone().unwrap_or_else(|| "GET".into()))))
+                    .collect();
+                self.tree = build_tree(&nodes, "", &self.request_methods);
+                let stats = count_stats(&nodes);
+                self.tree_title = format!("集合 · {} 个请求", stats.1);
+                self.tree_stats = format!("{} 个文件夹 · {} 个请求", stats.0, stats.1);
+                self.refresh_tabs();
+                self.sync_req_tab_widget();
+            }
+            (Err(e), _) | (_, Err(e)) => tracing::error!("[Tree] 加载失败: {e}"),
+        }
+    }
+
+    /// 视图模型是标签页的唯一权威源：用 `set_pages_from_data` 全量同步 Tab 页与逐页 header_vars。
+    fn sync_req_tab_widget(&mut self) {
+        let pages: Vec<TabDynamicPage> = self
+            .open_tabs
+            .iter()
+            .map(|t| {
+                let (fg, bg) = Skin::method_tokens(&t.method);
+                let mut vars = HashMap::new();
+                vars.insert("method".into(), t.method.clone());
+                vars.insert("title".into(), t.title.clone());
+                vars.insert("method_color".into(), fg.into());
+                vars.insert("method_bg".into(), bg.into());
+                TabDynamicPage {
+                    title: t.title.clone(),
+                    type_key: String::new(),
+                    vars,
+                }
+            })
+            .collect();
+        let selected = self
+            .open_tabs
+            .iter()
+            .position(|t| t.key == self.active_tab_key)
+            .unwrap_or(0);
+        global_api::with_tab_by_id("req_tab_strip", |tab| {
+            tab.set_pages_from_data(pages.clone());
+            tab.select_page(selected);
+        });
+    }
+
+    fn refresh_tabs(&mut self) {
+        for tab in &mut self.open_tabs {
+            if let Some(node) = self.node_map.get(&tab.key) {
+                tab.title = node.name.clone().unwrap_or_else(|| "新请求".into());
+            }
+            if let Some(method) = self.request_methods.get(&tab.key) {
+                tab.method = method.clone();
+            }
+        }
+    }
+
+    async fn refresh_history(&mut self) {
+        match repository::load_history().await {
+            Ok(items) => {
+                self.history = items
+                    .iter()
+                    .map(|h| HistoryRow {
+                        key: h.id.clone().unwrap_or_default(),
+                        time: h.created_at.clone().unwrap_or_default(),
+                        method: h.method.clone().unwrap_or_default(),
+                        status: if h.error.as_deref().unwrap_or("").is_empty() {
+                            h.status_code.unwrap_or(0).to_string()
+                        } else {
+                            "ERR".into()
+                        },
+                        url: h.url.clone().unwrap_or_default(),
+                        duration: format!("{} ms", h.duration_ms.unwrap_or(0)),
+                    })
+                    .collect();
+                self.history_cards = items
+                    .iter()
+                    .map(|h| {
+                        let method = h.method.clone().unwrap_or_else(|| "GET".into());
+                        let status = if h.error.as_deref().unwrap_or("").is_empty() {
+                            h.status_code.unwrap_or(0).to_string()
+                        } else {
+                            "ERR".into()
+                        };
+                        let code = h.status_code.unwrap_or(0);
+                        let data_status = if !h.error.as_deref().unwrap_or("").is_empty() || code == 0 {
+                            "err"
+                        } else if (200..300).contains(&code) {
+                            "ok"
+                        } else if (300..400).contains(&code) {
+                            "warn"
+                        } else {
+                            "err"
+                        };
+                        HistoryCard {
+                            key: h.id.clone().unwrap_or_default(),
+                            method,
+                            url: h.url.clone().unwrap_or_default(),
+                            status,
+                            data_status: data_status.into(),
+                            duration: format!("{} ms", h.duration_ms.unwrap_or(0)),
+                            time: h.created_at.clone().unwrap_or_default(),
+                        }
+                    })
+                    .collect();
+                self.current_history = items;
+            }
+            Err(e) => tracing::error!("[History] 加载失败: {e}"),
+        }
+    }
+
+    async fn load_request_to_editor(&mut self, id: &str) {
+        let Some(req) = repository::load_request(id).await.ok().flatten() else {
+            return;
+        };
+        self.current_request_id = id.to_string();
+        self.method = req.method.unwrap_or_else(|| "GET".into());
+        self.url = req.url.unwrap_or_default();
+        let mut params = repository::parse_kv(&req.params_json.unwrap_or_default());
+        if params.is_empty() {
+            params.push(blank_kv());
+        }
+        let mut headers = repository::parse_kv(&req.headers_json.unwrap_or_default());
+        if headers.is_empty() {
+            headers.push(blank_kv());
+        }
+        self.params = params;
+        self.headers = headers;
+        self.body_type = req.body_type.unwrap_or_else(|| "none".into());
+        self.body = req.body.unwrap_or_default();
+        self.auth_type = req.auth_type.unwrap_or_else(|| "none".into());
+        self.auth_value = req.auth_value.unwrap_or_default();
+        self.response_note = format!("已加载请求：{}", req.name.unwrap_or_default());
+    }
+
+    fn target_folder_id(&self) -> String {
+        let sel = if !self.ctx_node_id.is_empty() {
+            &self.ctx_node_id
+        } else if !self.current_request_id.is_empty() {
+            &self.current_request_id
+        } else {
+            ""
+        };
+        if let Some(node) = self.node_map.get(sel) {
+            if node.node_type.as_deref() == Some("folder") {
+                return sel.to_string();
+            }
+            return node.parent_id.clone().unwrap_or_default();
+        }
+        String::new()
+    }
+
+    fn open_name_dialog(&mut self, mode: &str, title: &str, hint: &str, initial: &str) {
+        self.dlg_mode = mode.into();
+        self.dlg_title = title.into();
+        self.dlg_hint = hint.into();
+        self.dlg_input = initial.into();
+        AppOverlay::NameDialog.show();
+    }
+
+    fn current_spec(&self) -> RequestSpec {
+        RequestSpec {
+            id: self.current_request_id.clone(),
+            name: String::new(),
+            method: self.method.clone(),
+            url: self.url.clone(),
+            params: self.params.clone(),
+            headers: self.headers.clone(),
+            body_type: self.body_type.clone(),
+            body: self.body.clone(),
+            auth_type: self.auth_type.clone(),
+            auth_value: self.auth_value.clone(),
+        }
+    }
+
+    fn apply_response(&mut self, resp: ResponseData, note: String) {
+        if resp.status_code == 0 && resp.error.is_empty() {
+            self.status_label.clear();
+            self.data_status.clear();
+            self.meta_text.clear();
+            self.response_body.clear();
+            self.response_headers.clear();
+            self.response_raw.clear();
+            self.response_note = note;
+            self.current_response = resp;
+            return;
+        }
+        self.response_raw = resp.raw_body.clone();
+        self.status_label = resp.status_label();
+        self.data_status = resp.data_status().into();
+        self.response_body = if !resp.error.is_empty() {
+            resp.error.clone()
+        } else if self.response_pretty {
+            resp.body.clone()
+        } else {
+            resp.raw_body.clone()
+        };
+        self.pretty_toggle_text = if self.response_pretty { "原始" } else { "美化" }.into();
+        self.meta_text = format!("{} ms  ·  {}", resp.duration_ms, resp.size_label());
+        self.response_headers = resp.headers.clone();
+        self.response_note = note;
+        self.current_response = resp;
+    }
+
+    async fn open_request_tab(&mut self, id: &str) {
+        if !self.open_tabs.iter().any(|t| t.key == id) {
+            let title = self
+                .node_map
+                .get(id)
+                .and_then(|n| n.name.clone())
+                .unwrap_or_else(|| "新请求".into());
+            let method = self
+                .request_methods
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| self.method.clone());
+            self.open_tabs.push(ReqTabItem {
+                key: id.into(),
+                method,
+                title,
+            });
+        }
+        self.active_tab_key = id.into();
+        self.load_request_to_editor(id).await;
+        self.sync_req_tab_widget();
+    }
+
+    fn update_kv_by_event(list: &mut [KVItem], event: &Event, field: &str, text: String) {
+        if let Some(id) = &event.repeater_item_key
+            && let Some(item) = list.iter_mut().find(|i| &i.id == id)
+        {
+            match field {
+                "k" => item.k = text,
+                "v" => item.v = text,
+                _ => {}
+            }
+        }
+    }
+
+    fn remove_kv_by_event(list: &mut Vec<KVItem>, event: &Event) {
+        if let Some(id) = &event.repeater_item_key {
+            list.retain(|i| &i.id != id);
+        }
+        if list.is_empty() {
+            list.push(blank_kv());
+        }
+    }
+}
+
+#[view_impl]
+impl MainView {
+    async fn on_create(&mut self) {
+        if let Err(e) = repository::init_schema().await {
+            tracing::error!("[DB] 初始化失败: {e}");
+            self.response_note = format!("数据库初始化失败: {e}");
+            return;
+        }
+        let skin = skin_store::init().await;
+        self.active_skin = skin;
+        self.skins = seed_skins(skin);
+        self.skin_name = skin.label().into();
+        self.env_vars = repository::load_env_vars().await;
+        if self.env_vars.is_empty() {
+            self.env_vars.push(blank_kv());
+        }
+        self.refresh_tree().await;
+        self.refresh_history().await;
+        self.expand_nonce += 1;
+        self.tree_expanded_keys = expanded_keys_spec(&self.tree, self.expand_nonce);
+
+        let nodes = repository::load_nodes().await.unwrap_or_default();
+        if let Some(id) = first_request_id(&nodes) {
+            self.open_request_tab(&id).await;
+        }
+        self.response_note = "就绪 · 点击「发送」发起请求，结果自动存入 SQLite".into();
+    }
+
+    // ================= 换肤：仅安装 token，其余由框架样式重放 =================
+    #[callback]
+    async fn on_skin_click(&mut self, event: &Event) {
+        let Some(key) = event.repeater_item_key.clone() else {
+            return;
+        };
+        let skin = Skin::from_name(&key);
+        skin_store::apply(skin).await;
+        self.active_skin = skin;
+        self.skins = seed_skins(skin);
+        self.skin_name = skin.label().into();
+    }
+
+    // ================= 集合树 =================
+    #[callback]
+    async fn on_tree_click(&mut self, key: Value, _item_value: value::ItemValue<TreeNode>) {
+        if let Some(id) = key.as_str().map(|s| s.to_string()) {
+            self.ctx_node_id = id.clone();
+            if let Some(node) = self.node_map.get(&id)
+                && node.node_type.as_deref() == Some("request")
+            {
+                self.open_request_tab(&id).await;
+            }
+        }
+    }
+
+    #[callback]
+    async fn on_tree_more(&mut self, event: &Event) {
+        if let Some(key) = event.target_node_key.clone() {
+            self.ctx_node_id = key;
+        }
+        let (x, y) = event.pointer_pos.unwrap_or((120.0, 168.0));
+        AppOverlay::TreeMenu.popup(x, y);
+    }
+
+    #[callback]
+    async fn on_tree_filter(&mut self, event: &Event) {
+        self.tree_filter = event_text(event);
+    }
+
+    #[callback]
+    async fn on_tree_filter_clear(&mut self) {
+        self.tree_filter.clear();
+    }
+
+    #[callback]
+    async fn on_expand_all(&mut self) {
+        self.expand_nonce += 1;
+        self.tree_expanded_keys = expanded_keys_spec(&self.tree, self.expand_nonce);
+    }
+
+    #[callback]
+    async fn on_collapse_all(&mut self) {
+        self.collapse_nonce += 1;
+        self.tree_expanded_keys = format!("__collapse_{}__", self.collapse_nonce);
+    }
+
+    // ================= 顶部请求标签栏（Tab 组件） =================
+    #[callback]
+    async fn on_req_tab_change(&mut self, event: &Event) {
+        if let Some(idx) = event.item_index
+            && let Some(tab) = self.open_tabs.get(idx).cloned()
+        {
+            self.active_tab_key = tab.key.clone();
+            self.load_request_to_editor(&tab.key).await;
+        }
+    }
+
+    #[callback]
+    async fn on_req_tab_close(&mut self, event: &Event) {
+        let Some(idx) = event.item_index else {
+            return;
+        };
+        if idx >= self.open_tabs.len() {
+            return;
+        }
+        let closed = self.open_tabs.remove(idx);
+        if self.active_tab_key == closed.key {
+            self.active_tab_key = self.open_tabs.last().map(|t| t.key.clone()).unwrap_or_default();
+            if self.active_tab_key.is_empty() {
+                self.current_request_id.clear();
+                self.ctx_node_id.clear();
+                self.method = "GET".into();
+                self.url.clear();
+                self.params = vec![blank_kv()];
+                self.headers = vec![blank_kv()];
+                self.body.clear();
+                self.body_type = "none".into();
+                self.auth_type = "none".into();
+                self.auth_value.clear();
+            } else {
+                let next = self.active_tab_key.clone();
+                self.load_request_to_editor(&next).await;
+            }
+        }
+        self.sync_req_tab_widget();
+    }
+
+    #[callback]
+    async fn on_req_tab_add(&mut self) {
+        // 先收回框架追加的默认占位页，再走业务侧新建请求流程
+        self.sync_req_tab_widget();
+        self.dlg_parent_id = String::new();
+        self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
+    }
+
+    // ================= 帮助与复制 =================
+    #[callback]
+    async fn on_show_help(&mut self) {
+        AppOverlay::HelpDialog.show();
+    }
+
+    #[callback]
+    async fn on_copy_response(&mut self) {
+        if self.current_response.error.is_empty() {
+            clipboard_put(&self.response_body);
+            self.response_note = "响应内容已复制".into();
+        } else {
+            clipboard_put(&self.current_response.error);
+            self.response_note = "错误信息已复制".into();
+        }
+    }
+
+    /// 响应体「原始 / 美化」切换（对齐原型 #btnTogglePretty）
+    #[callback]
+    async fn on_toggle_pretty(&mut self) {
+        if self.meta_text.is_empty() {
+            return;
+        }
+        self.response_pretty = !self.response_pretty;
+        self.pretty_toggle_text = if self.response_pretty { "原始" } else { "美化" }.into();
+        self.response_body = if !self.current_response.error.is_empty() {
+            self.current_response.error.clone()
+        } else if self.response_pretty {
+            self.current_response.body.clone()
+        } else {
+            self.response_raw.clone()
+        };
+    }
+
+    #[callback]
+    async fn on_tree_ctx(&mut self, event: &Event) {
+        if let Some(key) = event.target_node_key.clone() {
+            self.ctx_node_id = key;
+        }
+        let (x, y) = event.pointer_pos.unwrap_or((0.0, 0.0));
+        AppOverlay::TreeMenu.popup(x, y);
+    }
+
+    #[callback]
+    async fn on_tree_menu_select(&mut self, event: &Event) {
+        let label = event_text(event);
+        let target = self.ctx_node_id.clone();
+        match label.as_str() {
+            "新建子文件夹" => {
+                let parent = self.target_folder_id();
+                self.dlg_parent_id = parent;
+                self.open_name_dialog("sub_folder", "新建子文件夹", "输入文件夹名称（可继续嵌套子文件夹）", "新文件夹");
+            }
+            "新建请求" => {
+                let parent = self.target_folder_id();
+                self.dlg_parent_id = parent;
+                self.open_name_dialog("sub_request", "新建请求", "输入请求名称", "新请求");
+            }
+            "重命名" => {
+                if !target.is_empty() {
+                    let old = self
+                        .node_map
+                        .get(&target)
+                        .and_then(|n| n.name.clone())
+                        .unwrap_or_default();
+                    self.dlg_target_id = target;
+                    self.open_name_dialog("rename", "重命名", "输入新的名称", &old);
+                }
+            }
+            "删除" => {
+                if !target.is_empty() {
+                    self.delete_node(&target).await;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[callback]
+    async fn on_new_folder(&mut self) {
+        self.dlg_parent_id = self.target_folder_id();
+        self.open_name_dialog("sub_folder", "新建文件夹", "输入文件夹名称（支持多级嵌套）", "新文件夹");
+    }
+
+    #[callback]
+    async fn on_new_request(&mut self) {
+        self.dlg_parent_id = self.target_folder_id();
+        self.open_name_dialog("sub_request", "新建请求", "输入请求名称", "新请求");
+    }
+
+    #[callback]
+    async fn on_new_standalone(&mut self) {
+        self.dlg_parent_id = String::new();
+        self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
+    }
+
+    #[callback]
+    async fn on_rename_node(&mut self) {
+        let target = if !self.ctx_node_id.is_empty() {
+            self.ctx_node_id.clone()
+        } else {
+            self.current_request_id.clone()
+        };
+        if !target.is_empty()
+            && let Some(node) = self.node_map.get(&target)
+        {
+            let old = node.name.clone().unwrap_or_default();
+            self.dlg_target_id = target;
+            self.open_name_dialog("rename", "重命名", "输入新的名称", &old);
+        }
+    }
+
+    #[callback]
+    async fn on_delete_node(&mut self) {
+        let target = if !self.ctx_node_id.is_empty() {
+            self.ctx_node_id.clone()
+        } else {
+            self.current_request_id.clone()
+        };
+        if !target.is_empty() {
+            self.delete_node(&target).await;
+        }
+    }
+
+    #[callback]
+    async fn on_dlg_input(&mut self, event: &Event) {
+        self.dlg_input = event_text(event);
+    }
+
+    #[callback]
+    async fn on_dlg_cancel(&mut self) {
+        AppOverlay::NameDialog.hide();
+    }
+
+    #[callback]
+    async fn on_dlg_confirm(&mut self) {
+        let name = self.dlg_input.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let mode = self.dlg_mode.clone();
+        let result = match mode.as_str() {
+            "sub_folder" => repository::create_node(&self.dlg_parent_id, &name, "folder").await,
+            "sub_request" => {
+                let parent = self.dlg_parent_id.clone();
+                repository::create_node(&parent, &name, "request").await
+            }
+            "rename" => repository::rename_node(&self.dlg_target_id, &name)
+                .await
+                .map(|_| self.dlg_target_id.clone()),
+            _ => Ok(String::new()),
+        };
+        AppOverlay::NameDialog.hide();
+        match result {
+            Ok(id) => {
+                self.refresh_tree().await;
+                if mode.starts_with("sub_") && !id.is_empty() {
+                    self.ctx_node_id = id.clone();
+                    self.expand_nonce += 1;
+                    self.tree_expanded_keys = expanded_keys_spec(&self.tree, self.expand_nonce);
+                    if mode == "sub_request" {
+                        self.open_request_tab(&id).await;
+                    }
+                }
+                self.response_note = format!("已保存：{name}");
+            }
+            Err(e) => self.response_note = format!("操作失败：{e}"),
+        }
+    }
+
+    // ================= 请求编辑 =================
+    #[callback]
+    async fn on_method_change(&mut self, event: &Event) {
+        self.method = event_text(event);
+    }
+
+    #[callback]
+    async fn on_url_input(&mut self, event: &Event) {
+        self.url = event_text(event);
+    }
+
+    #[callback]
+    async fn on_body_type_change(&mut self, event: &Event) {
+        self.body_type = event_text(event);
+    }
+
+    #[callback]
+    async fn on_body_input(&mut self, event: &Event) {
+        self.body = event_text(event);
+    }
+
+    #[callback]
+    async fn on_auth_type_change(&mut self, event: &Event) {
+        self.auth_type = event_text(event);
+    }
+
+    #[callback]
+    async fn on_auth_value_input(&mut self, event: &Event) {
+        self.auth_value = event_text(event);
+    }
+
+    // ---- Params ----
+    #[callback]
+    async fn on_param_key_input(&mut self, event: &Event) {
+        Self::update_kv_by_event(&mut self.params, event, "k", event_text(event));
+    }
+    #[callback]
+    async fn on_param_value_input(&mut self, event: &Event) {
+        Self::update_kv_by_event(&mut self.params, event, "v", event_text(event));
+    }
+    #[callback]
+    async fn on_param_toggle(&mut self, event: &Event) {
+        let checked = event.value.as_ref().and_then(|v| v.as_bool()).unwrap_or(false);
+        if let Some(id) = &event.repeater_item_key
+            && let Some(item) = self.params.iter_mut().find(|i| &i.id == id)
+        {
+            item.enabled = if checked { 1 } else { 0 };
+        }
+    }
+    #[callback]
+    async fn on_param_add(&mut self) {
+        self.params.push(blank_kv());
+    }
+    #[callback]
+    async fn on_param_remove(&mut self, event: &Event) {
+        Self::remove_kv_by_event(&mut self.params, event);
+    }
+
+    // ---- Headers ----
+    #[callback]
+    async fn on_header_key_input(&mut self, event: &Event) {
+        Self::update_kv_by_event(&mut self.headers, event, "k", event_text(event));
+    }
+    #[callback]
+    async fn on_header_value_input(&mut self, event: &Event) {
+        Self::update_kv_by_event(&mut self.headers, event, "v", event_text(event));
+    }
+    #[callback]
+    async fn on_header_toggle(&mut self, event: &Event) {
+        let checked = event.value.as_ref().and_then(|v| v.as_bool()).unwrap_or(false);
+        if let Some(id) = &event.repeater_item_key
+            && let Some(item) = self.headers.iter_mut().find(|i| &i.id == id)
+        {
+            item.enabled = if checked { 1 } else { 0 };
+        }
+    }
+    #[callback]
+    async fn on_header_add(&mut self) {
+        self.headers.push(blank_kv());
+    }
+    #[callback]
+    async fn on_header_remove(&mut self, event: &Event) {
+        Self::remove_kv_by_event(&mut self.headers, event);
+    }
+
+    // ---- 环境变量 ----
+    #[callback]
+    async fn on_env_key_input(&mut self, event: &Event) {
+        Self::update_kv_by_event(&mut self.env_vars, event, "k", event_text(event));
+    }
+    #[callback]
+    async fn on_env_value_input(&mut self, event: &Event) {
+        Self::update_kv_by_event(&mut self.env_vars, event, "v", event_text(event));
+    }
+    #[callback]
+    async fn on_env_toggle(&mut self, event: &Event) {
+        let checked = event.value.as_ref().and_then(|v| v.as_bool()).unwrap_or(false);
+        if let Some(id) = &event.repeater_item_key
+            && let Some(item) = self.env_vars.iter_mut().find(|i| &i.id == id)
+        {
+            item.enabled = if checked { 1 } else { 0 };
+        }
+    }
+    #[callback]
+    async fn on_env_add(&mut self) {
+        self.env_vars.push(blank_kv());
+    }
+    #[callback]
+    async fn on_env_remove(&mut self, event: &Event) {
+        Self::remove_kv_by_event(&mut self.env_vars, event);
+    }
+
+    // ================= 保存 / 发送 / 历史 =================
+    #[callback]
+    async fn on_save_request(&mut self) {
+        if let Err(e) = repository::save_env_vars(&self.env_vars).await {
+            tracing::warn!("[Env] 保存失败: {e}");
+        }
+        let id = if self.current_request_id.is_empty() {
+            let parent = self.target_folder_id();
+            match repository::create_node(&parent, "新请求", "request").await {
+                Ok(new_id) => {
+                    self.current_request_id = new_id.clone();
+                    self.ctx_node_id = new_id.clone();
+                    self.active_tab_key = new_id.clone();
+                    self.refresh_tree().await;
+                    new_id
+                }
+                Err(e) => {
+                    self.response_note = format!("创建请求失败: {e}");
+                    return;
+                }
+            }
+        } else {
+            self.current_request_id.clone()
+        };
+
+        let now = repository::now_str();
+        let req = ApiRequestEntity {
+            id: Some(id.clone()),
+            name: None, // 不覆盖集合树里的名称
+            method: Some(self.method.clone()),
+            url: Some(self.url.clone()),
+            params_json: Some(repository::to_kv_json(&self.params)),
+            headers_json: Some(repository::to_kv_json(&self.headers)),
+            body_type: Some(self.body_type.clone()),
+            body: Some(self.body.clone()),
+            auth_type: Some(self.auth_type.clone()),
+            auth_value: Some(self.auth_value.clone()),
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
+        };
+        // update_by_key 只更新非 None 字段；name=None 会保留库中名称
+        match repository::save_request(&req).await {
+            Ok(_) => {
+                self.response_note = format!("已保存到本地 SQLite（{} {}）", self.method, self.url);
+            }
+            Err(e) => self.response_note = format!("保存失败: {e}"),
+        }
+    }
+
+    #[callback]
+    async fn on_send(&mut self) {
+        if let Err(e) = repository::save_env_vars(&self.env_vars).await {
+            tracing::warn!("[Env] 保存失败: {e}");
+        }
+        let spec = self.current_spec();
+        let env = self.env_vars.clone();
+        let resp = http_client::execute(&spec, &env).await;
+        let note = format!("{} {}", spec.method, spec.url);
+
+        // 写历史
+        let name = self
+            .node_map
+            .get(&spec.id)
+            .and_then(|n| n.name.clone())
+            .unwrap_or_else(|| "临时请求".into());
+        let history = ApiHistoryEntity {
+            id: Some(repository::new_id()),
+            request_id: Some(spec.id.clone()),
+            name: Some(name),
+            method: Some(spec.method.clone()),
+            url: Some(spec.url.clone()),
+            status_code: Some(resp.status_code),
+            duration_ms: Some(resp.duration_ms),
+            size_bytes: Some(resp.size_bytes),
+            response_body: Some(resp.body.clone()),
+            response_headers: Some(resp.headers.clone()),
+            error: Some(resp.error.clone()),
+            created_at: Some(repository::now_str()),
+        };
+        if let Err(e) = repository::save_history(&history).await {
+            tracing::warn!("[History] 写入失败: {e}");
+        }
+        self.apply_response(resp, note);
+        self.refresh_history().await;
+    }
+
+    #[callback]
+    async fn on_history_click(&mut self, index: usize, _item_value: value::ItemValue<HistoryRow>) {
+        self.restore_history(index).await;
+    }
+
+    #[callback]
+    async fn on_history_card_click(&mut self, event: &Event) {
+        if let Some(key) = &event.repeater_item_key
+            && let Some(pos) = self.current_history.iter().position(|h| h.id.as_deref() == Some(key.as_str()))
+        {
+            self.restore_history(pos).await;
+        }
+    }
+
+    async fn restore_history(&mut self, index: usize) {
+        let Some(h) = self.current_history.get(index).cloned() else {
+            return;
+        };
+        let resp = ResponseData {
+            status_code: h.status_code.unwrap_or(0),
+            status_text: String::new(),
+            duration_ms: h.duration_ms.unwrap_or(0),
+            size_bytes: h.size_bytes.unwrap_or(0),
+            headers: h.response_headers.clone().unwrap_or_default(),
+            body: h.response_body.clone().unwrap_or_default(),
+            raw_body: h.response_body.clone().unwrap_or_default(),
+            error: h.error.clone().unwrap_or_default(),
+        };
+        let note = format!("历史记录 · {} {}", h.method.clone().unwrap_or_default(), h.url.clone().unwrap_or_default());
+        self.apply_response(resp, note);
+        if let Some(req_id) = h.request_id.as_deref()
+            && !req_id.is_empty()
+        {
+            self.load_request_to_editor(req_id).await;
+        }
+    }
+
+    #[callback]
+    async fn on_clear_history(&mut self) {
+        match repository::clear_history().await {
+            Ok(_) => {
+                self.refresh_history().await;
+                self.response_note = "历史记录已清空".into();
+            }
+            Err(e) => self.response_note = format!("清空历史失败: {e}"),
+        }
+    }
+
+    async fn delete_node(&mut self, id: &str) {
+        if let Err(e) = repository::delete_node_cascade(id).await {
+            self.response_note = format!("删除失败: {e}");
+            return;
+        }
+        self.open_tabs.retain(|t| t.key != id);
+        if self.active_tab_key == id {
+            self.active_tab_key = self.open_tabs.last().map(|t| t.key.clone()).unwrap_or_default();
+        }
+        if id == self.current_request_id {
+            self.current_request_id.clear();
+            self.response_body.clear();
+            self.response_headers.clear();
+            self.response_raw.clear();
+            self.status_label.clear();
+            self.data_status.clear();
+            self.meta_text.clear();
+            if !self.active_tab_key.is_empty() {
+                let next = self.active_tab_key.clone();
+                self.load_request_to_editor(&next).await;
+            }
+        }
+        self.ctx_node_id.clear();
+        self.refresh_tree().await;
+        self.response_note = "已删除节点及其子项".into();
+    }
+}
