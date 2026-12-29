@@ -213,9 +213,13 @@ pub struct MainView {
     pub env_vars: Vec<KVItem>,
     #[default = ""]
     pub status_label: String,
-    /// 语义状态 `ok` / `warn` / `err`，由 Style `[data-status=...]` 着色
+    /// 语义状态 `ok` / `warn` / `err`；颜色经 `status_fg` / `status_bg` 声明式绑定
     #[default = ""]
     pub data_status: String,
+    #[default = ""]
+    pub status_fg: String,
+    #[default = ""]
+    pub status_bg: String,
     #[default = ""]
     pub meta_text: String,
     pub response_body: String,
@@ -348,6 +352,15 @@ impl MainView {
         self.history_count = self.current_history.len() as i32;
     }
 
+    /// 语义状态 → 主题 token 色（Style 属性选择器不随 `{{}}` 运行期重算，见 advice #55）
+    fn status_tokens(data_status: &str) -> (&'static str, &'static str) {
+        match data_status {
+            "ok" => ("var(--success)", "var(--success-light)"),
+            "warn" => ("var(--warning)", "var(--warning-light)"),
+            _ => ("var(--danger)", "var(--danger-light)"),
+        }
+    }
+
     fn refresh_tabs(&mut self) {
         for tab in &mut self.open_tabs {
             if let Some(node) = self.node_map.get(&tab.key) {
@@ -399,12 +412,17 @@ impl MainView {
                         } else {
                             "err"
                         };
+                        let (method_color, method_bg) = Skin::method_tokens(&method);
+                        let (status_color, _) = Self::status_tokens(data_status);
                         HistoryCard {
                             key: h.id.clone().unwrap_or_default(),
                             method,
                             url: h.url.clone().unwrap_or_default(),
                             status,
                             data_status: data_status.into(),
+                            method_color: method_color.into(),
+                            method_bg: method_bg.into(),
+                            status_color: status_color.into(),
                             duration: format!("{} ms", h.duration_ms.unwrap_or(0)),
                             time: h.created_at.clone().unwrap_or_default(),
                         }
@@ -523,6 +541,8 @@ impl MainView {
         if resp.status_code == 0 && resp.error.is_empty() {
             self.status_label.clear();
             self.data_status.clear();
+            self.status_fg.clear();
+            self.status_bg.clear();
             self.meta_text.clear();
             self.response_body.clear();
             self.response_lang = "plain".into();
@@ -535,6 +555,9 @@ impl MainView {
         self.response_raw = resp.raw_body.clone();
         self.status_label = resp.status_label();
         self.data_status = resp.data_status().into();
+        let (fg, bg) = Self::status_tokens(self.data_status.as_str());
+        self.status_fg = fg.into();
+        self.status_bg = bg.into();
         self.response_body = if !resp.error.is_empty() {
             resp.error.clone()
         } else if self.response_pretty {
@@ -1216,6 +1239,8 @@ impl MainView {
             self.response_raw.clear();
             self.status_label.clear();
             self.data_status.clear();
+            self.status_fg.clear();
+            self.status_bg.clear();
             self.meta_text.clear();
             if !self.active_tab_key.is_empty() {
                 let next = self.active_tab_key.clone();

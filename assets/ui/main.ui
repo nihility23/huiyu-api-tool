@@ -392,61 +392,64 @@ Window {
                                             height: match_parent
                                             padding: 14px
                                             space: 0
-                                            VLayout {
-                                                class: "skin-kv-table"
+                                            ScrollView {
                                                 width: match_parent
                                                 height: 0
                                                 weight: 1
-                                                border-width: 1px
-                                                border-radius: 8px
-                                                HLayout {
-                                                    class: "skin-kv-head"
+                                                VLayout {
                                                     width: match_parent
-                                                    height: 32px
-                                                    padding-left: 10px
-                                                    padding-right: 10px
-                                                    space: 6px
-                                                    v-align: center
-                                                    Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
-                                                    Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
-                                                    Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
-                                                    Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
-                                                }
-                                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
-                                                ScrollView {
-                                                    class: "skin-scroll"
-                                                    width: match_parent
-                                                    height: 0
-                                                    weight: 1
+                                                    height: wrap_content
+                                                    space: 10px
                                                     VLayout {
+                                                        class: "skin-kv-table"
                                                         width: match_parent
                                                         height: wrap_content
-                                                        space: 0
-                                                        Repeater {
-                                                            model: {{params}}
-                                                            HLayout {
-                                                                width: match_parent
-                                                                height: 36px
-                                                                padding-left: 10px
-                                                                padding-right: 10px
-                                                                space: 6px
-                                                                v-align: center
-                                                                CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_param_toggle" }
-                                                                Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "参数名" value: {{k}} @input: "on_param_key_input" }
-                                                                Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "参数值" value: {{v}} @input: "on_param_value_input" }
-                                                                Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_param_remove" }
+                                                        border-width: 1px
+                                                        border-radius: 8px
+                                                        HLayout {
+                                                            class: "skin-kv-head"
+                                                            width: match_parent
+                                                            height: 32px
+                                                            padding-left: 10px
+                                                            padding-right: 10px
+                                                            space: 6px
+                                                            v-align: center
+                                                            Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
+                                                            Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
+                                                            Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
+                                                            Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
+                                                        }
+                                                        Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                                        VLayout {
+                                                            width: match_parent
+                                                            height: wrap_content
+                                                            space: 0
+                                                            Repeater {
+                                                                model: {{params}}
+                                                                HLayout {
+                                                                    width: match_parent
+                                                                    height: 36px
+                                                                    padding-left: 10px
+                                                                    padding-right: 10px
+                                                                    space: 6px
+                                                                    v-align: center
+                                                                    CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_param_toggle" }
+                                                                    Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "参数名" value: {{k}} @input: "on_param_key_input" }
+                                                                    Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "参数值" value: {{v}} @input: "on_param_value_input" }
+                                                                    Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_param_remove" }
+                                                                }
                                                             }
+                                                        }
+                                                        HLayout {
+                                                            width: match_parent
+                                                            height: 32px
+                                                            space: 10px
+                                                            v-align: center
+                                                            Button { class: "skin-secondary-btn" text: "+ 添加参数" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_param_add" }
+                                                            Label { class: "skin-muted" text: `Query 参数会拼接到 URL 中，支持 \{{变量名}}` width: 0 weight: 1 height: 22px font-size: 11px }
                                                         }
                                                     }
                                                 }
-                                            }
-                                            HLayout {
-                                                width: match_parent
-                                                height: 32px
-                                                space: 10px
-                                                v-align: center
-                                                Button { class: "skin-secondary-btn" text: "+ 添加参数" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_param_add" }
-                                                Label { class: "skin-muted" text: `Query 参数会拼接到 URL 中，支持 \{{变量名}}` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                         }
                                     }
@@ -459,61 +462,64 @@ Window {
                                             height: match_parent
                                             padding: 14px
                                             space: 0
-                                            VLayout {
-                                                class: "skin-kv-table"
+                                            ScrollView {
                                                 width: match_parent
                                                 height: 0
                                                 weight: 1
-                                                border-width: 1px
-                                                border-radius: 8px
-                                                HLayout {
-                                                    class: "skin-kv-head"
+                                                VLayout {
                                                     width: match_parent
-                                                    height: 32px
-                                                    padding-left: 10px
-                                                    padding-right: 10px
-                                                    space: 6px
-                                                    v-align: center
-                                                    Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
-                                                    Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
-                                                    Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
-                                                    Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
-                                                }
-                                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
-                                                ScrollView {
-                                                    class: "skin-scroll"
-                                                    width: match_parent
-                                                    height: 0
-                                                    weight: 1
+                                                    height: wrap_content
+                                                    space: 10px
                                                     VLayout {
+                                                        class: "skin-kv-table"
                                                         width: match_parent
                                                         height: wrap_content
-                                                        space: 0
-                                                        Repeater {
-                                                            model: {{headers}}
-                                                            HLayout {
-                                                                width: match_parent
-                                                                height: 36px
-                                                                padding-left: 10px
-                                                                padding-right: 10px
-                                                                space: 6px
-                                                                v-align: center
-                                                                CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_header_toggle" }
-                                                                Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "Header 名" value: {{k}} @input: "on_header_key_input" }
-                                                                Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "Header 值" value: {{v}} @input: "on_header_value_input" }
-                                                                Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_header_remove" }
+                                                        border-width: 1px
+                                                        border-radius: 8px
+                                                        HLayout {
+                                                            class: "skin-kv-head"
+                                                            width: match_parent
+                                                            height: 32px
+                                                            padding-left: 10px
+                                                            padding-right: 10px
+                                                            space: 6px
+                                                            v-align: center
+                                                            Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
+                                                            Label { text: "键" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
+                                                            Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
+                                                            Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
+                                                        }
+                                                        Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                                        VLayout {
+                                                            width: match_parent
+                                                            height: wrap_content
+                                                            space: 0
+                                                            Repeater {
+                                                                model: {{headers}}
+                                                                HLayout {
+                                                                    width: match_parent
+                                                                    height: 36px
+                                                                    padding-left: 10px
+                                                                    padding-right: 10px
+                                                                    space: 6px
+                                                                    v-align: center
+                                                                    CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_header_toggle" }
+                                                                    Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "Header 名" value: {{k}} @input: "on_header_key_input" }
+                                                                    Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "Header 值" value: {{v}} @input: "on_header_value_input" }
+                                                                    Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_header_remove" }
+                                                                }
                                                             }
                                                         }
                                                     }
+                                                    HLayout {
+                                                        width: match_parent
+                                                        height: 32px
+                                                        space: 10px
+                                                        v-align: center
+                                                        Button { class: "skin-secondary-btn" text: "+ 添加请求头" width: 98px height: 22px font-size: 10.5px border-radius: 6px @click: "on_header_add" }
+                                                        Label { class: "skin-muted" text: `支持 \{{变量名}} 与常用鉴权头` width: 0 weight: 1 height: 22px font-size: 11px }
+                                                    }
                                                 }
-                                            }
-                                            HLayout {
-                                                width: match_parent
-                                                height: 32px
-                                                space: 10px
-                                                v-align: center
-                                                Button { class: "skin-secondary-btn" text: "+ 添加请求头" width: 98px height: 22px font-size: 10.5px border-radius: 6px @click: "on_header_add" }
-                                                Label { class: "skin-muted" text: `支持 \{{变量名}} 与常用鉴权头` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                         }
                                     }
@@ -554,6 +560,7 @@ Window {
                                                 width: match_parent
                                                 height: 0
                                                 weight: 1
+                                                placeholder: "请求体内容…"
                                                 font-size: 12px
                                                 border-width: 1px
                                                 border-radius: 8px
@@ -622,61 +629,64 @@ Window {
                                             height: match_parent
                                             padding: 14px
                                             space: 0
-                                            VLayout {
-                                                class: "skin-kv-table"
+                                            ScrollView {
                                                 width: match_parent
                                                 height: 0
                                                 weight: 1
-                                                border-width: 1px
-                                                border-radius: 8px
-                                                HLayout {
-                                                    class: "skin-kv-head"
+                                                VLayout {
                                                     width: match_parent
-                                                    height: 32px
-                                                    padding-left: 10px
-                                                    padding-right: 10px
-                                                    space: 6px
-                                                    v-align: center
-                                                    Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
-                                                    Label { text: "变量名" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
-                                                    Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
-                                                    Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
-                                                }
-                                                Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
-                                                ScrollView {
-                                                    class: "skin-scroll"
-                                                    width: match_parent
-                                                    height: 0
-                                                    weight: 1
+                                                    height: wrap_content
+                                                    space: 10px
                                                     VLayout {
+                                                        class: "skin-kv-table"
                                                         width: match_parent
                                                         height: wrap_content
-                                                        space: 0
-                                                        Repeater {
-                                                            model: {{env_vars}}
-                                                            HLayout {
-                                                                width: match_parent
-                                                                height: 36px
-                                                                padding-left: 10px
-                                                                padding-right: 10px
-                                                                space: 6px
-                                                                v-align: center
-                                                                CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_env_toggle" }
-                                                                Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "变量名" value: {{k}} @input: "on_env_key_input" }
-                                                                Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "变量值" value: {{v}} @input: "on_env_value_input" }
-                                                                Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_env_remove" }
+                                                        border-width: 1px
+                                                        border-radius: 8px
+                                                        HLayout {
+                                                            class: "skin-kv-head"
+                                                            width: match_parent
+                                                            height: 32px
+                                                            padding-left: 10px
+                                                            padding-right: 10px
+                                                            space: 6px
+                                                            v-align: center
+                                                            Label { text: "启用" font-size: 11px font-weight: bold width: 44px height: 22px }
+                                                            Label { text: "变量名" font-size: 11px font-weight: bold width: 0 weight: 10 height: 22px }
+                                                            Label { text: "值" font-size: 11px font-weight: bold width: 0 weight: 16 height: 22px }
+                                                            Label { text: "" width: 40px height: 22px background-color: "var(--surface-alt)" }
+                                                        }
+                                                        Divider { class: "skin-divider" width: match_parent height: 1px orientation: horizontal style: solid thickness: 1px }
+                                                        VLayout {
+                                                            width: match_parent
+                                                            height: wrap_content
+                                                            space: 0
+                                                            Repeater {
+                                                                model: {{env_vars}}
+                                                                HLayout {
+                                                                    width: match_parent
+                                                                    height: 36px
+                                                                    padding-left: 10px
+                                                                    padding-right: 10px
+                                                                    space: 6px
+                                                                    v-align: center
+                                                                    CheckBox { width: 44px height: 26px checked: {{enabled == 1}} @change: "on_env_toggle" }
+                                                                    Input { class: "skin-field" width: 0 weight: 10 height: 30px font-size: 12px border-width: 0 placeholder: "变量名" value: {{k}} @input: "on_env_key_input" }
+                                                                    Input { class: "skin-field" width: 0 weight: 16 height: 30px font-size: 12px border-width: 0 placeholder: "变量值" value: {{v}} @input: "on_env_value_input" }
+                                                                    Button { class: "skin-ghost-btn" width: 40px height: 30px font-size: 13px text: "×" border-radius: 4px @click: "on_env_remove" }
+                                                                }
                                                             }
                                                         }
                                                     }
+                                                    HLayout {
+                                                        width: match_parent
+                                                        height: 32px
+                                                        space: 10px
+                                                        v-align: center
+                                                        Button { class: "skin-secondary-btn" text: "+ 添加变量" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_env_add" }
+                                                        Label { class: "skin-muted" text: `在 URL / Header / Body 中用 \{{变量名}} 引用 · 保存在本地 SQLite` width: 0 weight: 1 height: 22px font-size: 11px }
+                                                    }
                                                 }
-                                            }
-                                            HLayout {
-                                                width: match_parent
-                                                height: 32px
-                                                space: 10px
-                                                v-align: center
-                                                Button { class: "skin-secondary-btn" text: "+ 添加变量" width: 90px height: 22px font-size: 10.5px border-radius: 6px @click: "on_env_add" }
-                                                Label { class: "skin-muted" text: `在 URL / Header / Body 中用 \{{变量名}} 引用 · 保存在本地 SQLite` width: 0 weight: 1 height: 22px font-size: 11px }
                                             }
                                         }
                                     }
@@ -719,17 +729,21 @@ Window {
                                                                     class: "skin-hist-method"
                                                                     data-method: {{method}}
                                                                     text: {{method}}
+                                                                    color: "{{method_color}}"
+                                                                    background-color: "{{method_bg}}"
                                                                     font-size: 9.5px
                                                                     font-weight: bold
                                                                     width: 42px
                                                                     height: 20px
                                                                     h-align: center
+                                                                    border-radius: 4px
                                                                 }
                                                                 Label { text: {{url}} font-size: 11.5px width: 0 weight: 1 height: 24px elide: "end" }
                                                                 Label {
                                                                     class: "skin-hist-status"
                                                                     data-status: {{data_status}}
                                                                     text: {{status}}
+                                                                    color: "{{status_color}}"
                                                                     font-size: 11px
                                                                     font-weight: bold
                                                                     width: 48px
@@ -786,11 +800,13 @@ Window {
                                     space: 10px
                                     v-align: center
                                     Label { class: "skin-title" text: "响应" font-size: 12px font-weight: bold width: wrap_content height: 24px }
-                                    Label {
-                                        class: "skin-status-pill"
-                                        data-status: {{data_status}}
-                                        text: {{status_label}}
-                                        font-size: 11px
+                                                    Label {
+                                                        class: "skin-status-pill"
+                                                        data-status: {{data_status}}
+                                                        text: {{status_label}}
+                                                        color: "{{status_fg}}"
+                                                        background-color: "{{status_bg}}"
+                                                        font-size: 11px
                                         font-weight: bold
                                         width: wrap_content
                                         height: 22px
