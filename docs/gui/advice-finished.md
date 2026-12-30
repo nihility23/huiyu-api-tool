@@ -309,8 +309,20 @@
 - **框架修复**：`clear_input_focus` 签名改为 `&mut self`，核对所有调用点均已持有可变借用。
 - **业务回退**：无需回退；`huiyu-api-tool` 路径依赖框架工作区，`cargo check --offline --all-targets` 复验通过，本条随之撤销。
 
+### 63. ⛔ BLOCKED：打开并关闭浮层（Dialog / Menu）后运行期换肤大面积残留默认蓝浅色块（0.1.14）
+- **现象**：默认蓝下打开 `help_dialog` 并关闭，再切「暗夜黑」后左侧集合树整体残留 `#f7f9fd` 白底 + 浅灰字；Params `TabPage` 外缘、`.skin-kv-head` 表头、Repeater 行内 `Input` 与删除按钮残留 `#ffffff` / `#f3f7fd`；响应头「响应」标题文字残留默认蓝深色；深/浅色块交错且持续不恢复。对照排除：暗夜黑直接启动、默认蓝直接切暗夜黑（无浮层）、无浮层多次往返、Body hidden 子树切换后换肤均正常。
+- **根因（三层叠加，均已框架侧闭环）**：
+  1. `reapply_styles_to_live_views` 计算并下发深色 `changes` 无误，但 `Tree` / `TabControl` / `ScrollView` / `List` / `Table` / `Dialog` / `Drawer` / `FloatLayout` / `Popup` / `GridView` 等 16 类控件在建树期读 `get_attr_color_style(component, "background-color")` 写入 `background_color`，运行期既未派生 `BindableWidget`、手写 `set_attr` 也无 `background-color` 臂 ⇒ `set_widget_attr` 静默丢弃，浮层往返后只走样式重放不整树重建时永久停在旧皮肤色；
+  2. `refresh_inherited_bg`（#60）只刷新顶层 `TabControl` / `ScrollView` 的直接自持子件，未沿 `child_widget_entries` 递归下钻「Tab → ScrollView → VLayout → HLayout → Label」多层宿主 ⇒ 内层 `Label` 的 `BgSource::Explicit` 停在旧皮肤，换肤后表头 24px 文字带残留旧浅色；
+  3. Dialog 关闭时 `Event::new(Click, id).with_value("confirm")` 与 `@confirm` 路由并存，`callback_route` 把结果枚举 `"confirm"` 误当 handler 名，产生「回调无人处理：handler confirm」伪告警。
+- **框架修复**：
+  - `widget_trait.rs`：新增 `apply_runtime_background_color` + `set_widget_attr_with_common`，按 `as_any_mut` 统一补齐 `background-color` 运行期写通道；主注册表 `set_widget_attr` 与 7 个宿主内部穿透口（`scrollview` / `splitter` / `tab` / `dialog` / `drawer` / `float_layout` / `badge`）统一收口；`refresh_inherited_bg` 改为沿 `child_widget_entries` 逐层递归（深度 ≤ 8），并保留 Tab/ScrollView 的 `inner_bg_map` 刷新。
+  - `widget_factory.rs::callback_route`：浮层结果枚举 `"close" | "confirm" | "cancel"` 在 `(widget_id, Click)` 无路由时不再当 handler 名，消除伪告警。
+- **业务回退**：无需回退；不硬编码底色、不强制重建视图、不逐控件补色。
+- **验收单测**：`widget_trait::advice_63_tests::runtime_background_color_reaches_widgets_without_build_only_arm`、`widget_trait::advice_63_tests::nested_host_inherited_bg_refreshes_on_skin_replay`；三步实机复现浅色残留 0，暗夜黑 → 蓝 / 绿 / 紫往返无残留。
+
 ---
 
 ## 全部归档完成
 
-`advice.md` 累计 60 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62 归 0.1.14；#48 预留空号、#58 截图误报撤销）已全部在框架侧修复并归档，`advice.md` 已清空。
+`advice.md` 累计 61 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62、63 归 0.1.14；#48 预留空号、#58 截图误报撤销）已全部在框架侧修复并归档，`advice.md` 已清空。

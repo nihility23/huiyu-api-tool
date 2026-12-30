@@ -50,12 +50,17 @@ impl SchemaMapper {
             headers_json TEXT NOT NULL DEFAULT '[]',
             body_type TEXT NOT NULL DEFAULT 'none',
             body TEXT NOT NULL DEFAULT '',
+            form_data_json TEXT NOT NULL DEFAULT '[]',
             auth_type TEXT NOT NULL DEFAULT 'none',
             auth_value TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT ''
         )")]
         async fn create_request_table() -> Result<u64, DatabaseError>;
+
+        // 兼容已有数据库：旧表无 form_data_json 列时补加（列已存在时调用方忽略错误）
+        #[sql("ALTER TABLE api_request ADD COLUMN form_data_json TEXT NOT NULL DEFAULT '[]'")]
+        async fn add_form_data_column() -> Result<u64, DatabaseError>;
 
         #[sql("CREATE TABLE IF NOT EXISTS api_history (
             id TEXT PRIMARY KEY,

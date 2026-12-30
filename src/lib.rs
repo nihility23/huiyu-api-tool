@@ -8,6 +8,7 @@ pub mod db;
 pub mod http_client;
 pub mod model;
 pub mod skin_store;
+pub mod transfer;
 pub mod view;
 
 use huiyu_gui::core::app::app::Application;
@@ -23,6 +24,8 @@ fn init_logging() {
         .with_max_level(tracing::Level::INFO)
         .try_init();
     tracing::info!("Huiyu API Tool starting");
+    #[cfg(feature = "clicktest")]
+    crate::view::clicktest::spawn();
 }
 
 huiyu_gui::app_main! {

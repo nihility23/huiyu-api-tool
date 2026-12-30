@@ -1,5 +1,6 @@
 //! HTTP 请求执行器（reqwest 异步，不阻塞 GUI 消息循环）。
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderName, HeaderValue};
@@ -52,7 +53,7 @@ pub async fn execute(spec: &RequestSpec, env: &[KVItem]) -> ResponseData {
         url.query_pairs_mut().append_pair(&k, &v);
     }
 
-    let mut req = client.request(method, url);
+    let mut req = client.request(method, url.clone());
 
     // 请求头
     let body_type = spec.body_type.as_str();
@@ -64,6 +65,10 @@ pub async fn execute(spec: &RequestSpec, env: &[KVItem]) -> ResponseData {
         let k = apply_vars(&h.k, env);
         let v = apply_vars(&h.v, env);
         if k.eq_ignore_ascii_case("content-type") {
+            // multipart 必须由 reqwest 生成带 boundary 的 Content-Type，避免手工头破坏上传
+            if body_type == "form-data" {
+                continue;
+            }
             has_content_type = true;
         }
         match (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
@@ -112,6 +117,50 @@ pub async fn execute(spec: &RequestSpec, env: &[KVItem]) -> ResponseData {
                 .join("&");
             req = req.body(form);
         }
+        "form-data" => {
+            let mut form = reqwest::multipart::Form::new();
+            for f in &spec.form_fields {
+                if f.enabled == 0 || f.k.trim().is_empty() {
+                    continue;
+                }
+                let key = apply_vars(&f.k, env);
+                if f.kind == "file" {
+                    let path = apply_vars(&f.v, env);
+                    if path.trim().is_empty() {
+                        continue;
+                    }
+                    let bytes = match tokio::fs::read(path.trim()).await {
+                        Ok(b) => b,
+                        Err(e) => {
+                            return error_response(
+                                started,
+                                format!("读取上传文件失败（{}）：{e}", path.trim()),
+                            );
+                        }
+                    };
+                    let filename = if !f.file_name.trim().is_empty() {
+                        f.file_name.trim().to_string()
+                    } else {
+                        std::path::Path::new(path.trim())
+                            .file_name()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "upload".into())
+                    };
+                    let mime = mime_guess::from_path(&filename).first_or_octet_stream();
+                    let part = match reqwest::multipart::Part::bytes(bytes)
+                        .file_name(filename)
+                        .mime_str(mime.as_ref())
+                    {
+                        Ok(p) => p,
+                        Err(e) => return error_response(started, format!("构造文件表单字段失败：{e}")),
+                    };
+                    form = form.part(key, part);
+                } else {
+                    form = form.text(key, apply_vars(&f.v, env));
+                }
+            }
+            req = req.multipart(form);
+        }
         _ => {}
     }
 
@@ -123,21 +172,45 @@ pub async fn execute(spec: &RequestSpec, env: &[KVItem]) -> ResponseData {
             for (k, v) in resp.headers().iter() {
                 headers.push_str(&format!("{}: {}\n", k.as_str(), v.to_str().unwrap_or("?")));
             }
-            let is_json = resp
+            let content_type = resp
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
-                .is_some_and(|s| s.to_ascii_lowercase().contains("json"));
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let is_json = content_type.contains("json");
+            let disposition = resp
+                .headers()
+                .get(reqwest::header::CONTENT_DISPOSITION)
+                .map(|v| String::from_utf8_lossy(v.as_bytes()).to_string())
+                .unwrap_or_default();
             let bytes = resp.bytes().await.unwrap_or_default();
             let size_bytes = bytes.len() as i64;
-            let raw_body = String::from_utf8_lossy(&bytes).to_string();
-            let body = if is_json || raw_body.trim_start().starts_with('{') || raw_body.trim_start().starts_with('[') {
-                serde_json::from_str::<serde_json::Value>(&raw_body)
-                    .ok()
-                    .and_then(|v| serde_json::to_string_pretty(&v).ok())
-                    .unwrap_or_else(|| raw_body.clone())
+            let suggest_filename = suggest_filename(&disposition, &url, &content_type);
+            let is_binary = is_binary_content(&content_type, &bytes);
+            let (body, raw_body) = if is_binary {
+                let hint = format!(
+                    "[二进制响应 · {}] {} 字节\n点击右上角「下载」保存为 {}",
+                    if content_type.is_empty() { "application/octet-stream" } else { &content_type },
+                    size_bytes,
+                    suggest_filename,
+                );
+                (hint.clone(), hint)
             } else {
-                raw_body.clone()
+                let raw_body = String::from_utf8_lossy(&bytes).to_string();
+                let body = if is_json || raw_body.trim_start().starts_with('{') || raw_body.trim_start().starts_with('[') {
+                    serde_json::from_str::<serde_json::Value>(&raw_body)
+                        .ok()
+                        .and_then(|v| serde_json::to_string_pretty(&v).ok())
+                        .unwrap_or_else(|| raw_body.clone())
+                } else {
+                    raw_body.clone()
+                };
+                (body, raw_body)
             };
             ResponseData {
                 status_code,
@@ -147,6 +220,10 @@ pub async fn execute(spec: &RequestSpec, env: &[KVItem]) -> ResponseData {
                 headers,
                 body,
                 raw_body,
+                raw_bytes: bytes.to_vec(),
+                suggest_filename,
+                content_type,
+                is_binary,
                 error: String::new(),
             }
         }
@@ -163,7 +240,124 @@ fn error_response(started: Instant, error: String) -> ResponseData {
         headers: String::new(),
         body: String::new(),
         raw_body: String::new(),
+        raw_bytes: Vec::new(),
+        suggest_filename: String::new(),
+        content_type: String::new(),
+        is_binary: false,
         error,
+    }
+}
+
+/// 判断响应是否为二进制文件：二进制 MIME 或原始数据含 NUL / 非法 UTF-8 均按文件处理。
+fn is_binary_content(content_type: &str, bytes: &[u8]) -> bool {
+    if bytes.contains(&0) {
+        return true;
+    }
+    let text_like = content_type.is_empty()
+        || content_type.starts_with("text/")
+        || matches!(
+            content_type,
+            "application/json"
+                | "application/xml"
+                | "application/javascript"
+                | "application/x-www-form-urlencoded"
+                | "image/svg+xml"
+        )
+        || content_type.ends_with("+json")
+        || content_type.ends_with("+xml");
+    if text_like {
+        std::str::from_utf8(bytes).is_err()
+    } else {
+        true
+    }
+}
+
+/// 推断下载文件名：Content-Disposition（含 RFC 5987）> URL 末段 > MIME 扩展名。
+fn suggest_filename(disposition: &str, url: &reqwest::Url, content_type: &str) -> String {
+    let from_disposition = parse_disposition_filename(disposition)
+        .as_deref()
+        .map(sanitize_name)
+        .filter(|s| !s.is_empty());
+    let from_url = url
+        .path_segments()
+        .and_then(|mut segs| segs.next_back())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(|s| sanitize_name(&percent_decode(s)))
+        .filter(|s| !s.is_empty());
+    let mut name = from_disposition.or(from_url).unwrap_or_default();
+    if Path::new(&name).extension().is_none() {
+        if let Some(ext) = mime_guess::get_mime_extensions_str(content_type).and_then(|e| e.first().copied()) {
+            name = format!("{name}.{ext}");
+        }
+    }
+    if name.is_empty() || name == "." || name == ".." {
+        let ext = mime_guess::get_mime_extensions_str(content_type)
+            .and_then(|e| e.first().copied())
+            .unwrap_or("bin");
+        name = format!("response.{ext}");
+    }
+    name
+}
+
+fn parse_disposition_filename(disposition: &str) -> Option<String> {
+    let starred = disposition.split(';').find_map(|part| {
+        let (k, v) = part.trim().split_once('=')?;
+        if !k.trim().eq_ignore_ascii_case("filename*") {
+            return None;
+        }
+        let v = v.trim().trim_matches('"');
+        let v = v.split_once("''").map(|(_, rest)| rest).unwrap_or(v);
+        Some(percent_decode(v))
+    });
+    if starred.is_some() {
+        return starred;
+    }
+    disposition.split(';').find_map(|part| {
+        let (k, v) = part.trim().split_once('=')?;
+        if k.trim().eq_ignore_ascii_case("filename") {
+            Some(v.trim().trim_matches('"').to_string())
+        } else {
+            None
+        }
+    })
+}
+
+fn sanitize_name(raw: &str) -> String {
+    let base = raw.rsplit(['\\', '/']).next().unwrap_or(raw);
+    base.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect::<String>()
+        .trim()
+        .trim_matches('.')
+        .chars()
+        .take(80)
+        .collect()
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((h << 4) | l);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
 }
 

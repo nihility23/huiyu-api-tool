@@ -3,21 +3,22 @@
 //! 所有颜色由 `var(--token)` + 语义 Style 选择器驱动；事件上下文直接读
 //! `Event::pointer_pos` / `target_node_key` / `repeater_item_*`，不在业务层反查控件或硬编码坐标。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use huiyu_gui::common::{Value, value};
 use huiyu_gui::core::common::global_api;
 use huiyu_gui::core::component::widget::common::MessageType;
 use huiyu_gui::core::component::widget::notification::NotificationPosition;
 use huiyu_gui::core::event::Event;
-use huiyu_gui::core::platform::clipboard_put;
+use huiyu_gui::core::platform::{self, clipboard_put};
 use huiyu_gui::huiyu_gui_macros::{overlay_names, view, view_impl};
 
 use crate::db::entities::{ApiHistoryEntity, ApiNodeEntity, ApiRequestEntity};
 use crate::db::repository;
 use crate::http_client;
-use crate::model::{HistoryCard, HistoryRow, KVItem, ReqTabItem, RequestSpec, ResponseData, SkinItem, TreeNode};
+use crate::model::{FormField, HistoryCard, HistoryRow, KVItem, ReqTabItem, RequestSpec, ResponseData, SkinItem, TreeNode};
 use crate::skin_store::{self, Skin};
+use crate::transfer::{self, CollectionFile};
 
 const METHODS: [&str; 8] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"];
 
@@ -31,6 +32,8 @@ pub enum AppOverlay {
     HelpDialog,
     #[menu("tree_menu")]
     TreeMenu,
+    #[menu("io_menu")]
+    IoMenu,
 }
 
 fn event_text(event: &Event) -> String {
@@ -42,6 +45,24 @@ fn event_text(event: &Event) -> String {
         .to_string()
 }
 
+/// 文件名净化：去掉 Windows 非法字符，避免导出时系统保存框报错。
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    let short: String = trimmed.chars().take(60).collect();
+    if short.is_empty() {
+        "Huiyu_API".into()
+    } else {
+        short
+    }
+}
+
 fn blank_kv() -> KVItem {
     KVItem {
         id: repository::new_id(),
@@ -49,6 +70,26 @@ fn blank_kv() -> KVItem {
         k: String::new(),
         v: String::new(),
     }
+}
+
+fn blank_form_field() -> FormField {
+    let mut items = vec![FormField {
+        id: repository::new_id(),
+        enabled: 1,
+        k: String::new(),
+        v: String::new(),
+        kind: "text".into(),
+        file_name: String::new(),
+        display: String::new(),
+        value_hint: "字段值".into(),
+        kind_label: "文本".into(),
+    }];
+    repository::normalize_form_fields(&mut items);
+    items.remove(0)
+}
+
+fn seed_form_fields() -> Vec<FormField> {
+    vec![blank_form_field()]
 }
 
 fn seed_methods() -> Vec<String> {
@@ -72,6 +113,53 @@ fn seed_skins(active: Skin) -> Vec<SkinItem> {
             bg: s.chip_color().into(),
             selected: *s == active,
         })
+        .collect()
+}
+
+/// 按名称筛选集合树：保留命中节点、其祖先链；命中文件夹时保留其整棵子树。
+fn filter_nodes<'a>(nodes: &'a [ApiNodeEntity], filter: &str) -> Vec<&'a ApiNodeEntity> {
+    let f = filter.trim().to_lowercase();
+    if f.is_empty() {
+        return nodes.iter().collect();
+    }
+    let by_id: HashMap<String, &ApiNodeEntity> = nodes
+        .iter()
+        .filter_map(|n| n.id.clone().map(|id| (id, n)))
+        .collect();
+    let mut by_parent: HashMap<&str, Vec<&ApiNodeEntity>> = HashMap::new();
+    for n in nodes {
+        by_parent.entry(n.parent_id.as_deref().unwrap_or("")).or_default().push(n);
+    }
+    let matched: Vec<String> = nodes
+        .iter()
+        .filter(|n| n.name.as_deref().unwrap_or("").to_lowercase().contains(&f))
+        .filter_map(|n| n.id.clone())
+        .collect();
+    let mut keep: HashSet<String> = HashSet::new();
+    for id in matched {
+        keep.insert(id.clone());
+        let mut cur = by_id.get(&id).and_then(|n| n.parent_id.as_deref()).unwrap_or("").to_string();
+        while !cur.is_empty() {
+            keep.insert(cur.clone());
+            cur = by_id.get(&cur).and_then(|n| n.parent_id.as_deref()).unwrap_or("").to_string();
+        }
+        if by_id.get(&id).map(|n| n.node_type.as_deref() == Some("folder")).unwrap_or(false) {
+            let mut stack = vec![id];
+            while let Some(parent) = stack.pop() {
+                if let Some(children) = by_parent.get(parent.as_str()) {
+                    for c in children {
+                        let cid = c.id.clone().unwrap_or_default();
+                        if !cid.is_empty() && keep.insert(cid.clone()) {
+                            stack.push(cid);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    nodes
+        .iter()
+        .filter(|n| n.id.as_ref().map(|id| keep.contains(id)).unwrap_or(false))
         .collect()
 }
 
@@ -203,6 +291,8 @@ pub struct MainView {
     pub params: Vec<KVItem>,
     #[default = "seed_kv()"]
     pub headers: Vec<KVItem>,
+    #[default = "seed_form_fields()"]
+    pub form_fields: Vec<FormField>,
     #[default = "none"]
     pub body_type: String,
     pub body: String,
@@ -226,6 +316,9 @@ pub struct MainView {
     /// 响应体「原始 / 美化」切换按钮文案（原型：美化态显示「原始」）
     #[default = "原始"]
     pub pretty_toggle_text: String,
+    /// 二进制响应隐藏「原始 / 美化」切换（0/1），由 DSL hidden 绑定
+    #[default = "0"]
+    pub is_binary_response: i32,
     #[default = "未启用认证"]
     pub auth_hint: String,
     pub history: Vec<HistoryRow>,
@@ -297,9 +390,17 @@ impl MainView {
                     .iter()
                     .filter_map(|r| r.id.clone().map(|id| (id, r.method.clone().unwrap_or_else(|| "GET".into()))))
                     .collect();
-                self.tree = build_tree(&nodes, "", &self.request_methods, &self.active_tab_key);
+                let filtered: Vec<ApiNodeEntity> = filter_nodes(&nodes, &self.tree_filter)
+                    .into_iter()
+                    .cloned()
+                    .collect();
+                self.tree = build_tree(&filtered, "", &self.request_methods, &self.active_tab_key);
                 self.apply_tree_active();
-                let stats = count_stats(&nodes);
+                if !self.tree_filter.trim().is_empty() {
+                    self.expand_nonce += 1;
+                    self.tree_expanded_keys = expanded_keys_spec(&self.tree, self.expand_nonce);
+                }
+                let stats = count_stats(&filtered);
                 self.tree_title = format!("集合 · {} 个请求", stats.1);
                 self.tree_stats = format!("{} 个文件夹 · {} 个请求", stats.0, stats.1);
                 self.refresh_tabs();
@@ -442,8 +543,13 @@ impl MainView {
         if headers.is_empty() {
             headers.push(blank_kv());
         }
+        let mut form_fields = repository::parse_form_fields(
+            &req.form_data_json.unwrap_or_default(),
+        );
+        repository::normalize_form_fields(&mut form_fields);
         self.params = params;
         self.headers = headers;
+        self.form_fields = form_fields;
         self.body_type = req.body_type.unwrap_or_else(|| "none".into());
         self.body = req.body.unwrap_or_default();
         self.auth_type = req.auth_type.unwrap_or_else(|| "none".into());
@@ -538,6 +644,7 @@ impl MainView {
             url: self.url.clone(),
             params: self.params.clone(),
             headers: self.headers.clone(),
+            form_fields: self.form_fields.clone(),
             body_type: self.body_type.clone(),
             body: self.body.clone(),
             auth_type: self.auth_type.clone(),
@@ -554,6 +661,7 @@ impl MainView {
             self.response_lang = "plain".into();
             self.response_headers.clear();
             self.response_raw.clear();
+            self.is_binary_response = 0;
             self.response_note = note;
             self.current_response = resp;
             return;
@@ -561,12 +669,13 @@ impl MainView {
         self.response_raw = resp.raw_body.clone();
         self.status_label = resp.status_label();
         self.data_status = resp.data_status().into();
+        self.is_binary_response = if resp.is_binary { 1 } else { 0 };
         self.response_body = if !resp.error.is_empty() {
             resp.error.clone()
-        } else if self.response_pretty {
-            resp.body.clone()
-        } else {
+        } else if resp.is_binary || !self.response_pretty {
             resp.raw_body.clone()
+        } else {
+            resp.body.clone()
         };
         self.response_lang = Self::response_lang_for(&self.response_body, self.response_pretty);
         self.pretty_toggle_text = if self.response_pretty { "原始" } else { "美化" }.into();
@@ -623,6 +732,107 @@ impl MainView {
         }
         if list.is_empty() {
             list.push(blank_kv());
+        }
+    }
+
+    /// 调起原生保存面板并写出 UTF-8 内容（JSON 集合或 Markdown 手册）。
+    async fn export_to_file(&mut self, file: CollectionFile, markdown: bool) {
+        let (default_name, content, filters): (String, String, &[(&str, &[&str])]) = if markdown {
+            let stem = sanitize_filename(file.name.as_deref().unwrap_or("Huiyu_API"));
+            (
+                format!("{stem}_接口文档.md"),
+                transfer::render_markdown(&file),
+                &[("Markdown 文档", &["md", "markdown"])],
+            )
+        } else {
+            let stem = sanitize_filename(file.name.as_deref().unwrap_or("Huiyu_API_集合"));
+            match transfer::to_json(&file) {
+                Ok(json) => (
+                    format!("{stem}.json"),
+                    json,
+                    &[("JSON 集合", &["json"])],
+                ),
+                Err(e) => {
+                    self.toast(format!("导出失败：{e}"));
+                    return;
+                }
+            }
+        };
+        let Some(path) = platform::pick_save("导出文件", &default_name, filters).await else {
+            return;
+        };
+        match platform::write_file(&path, content.into_bytes()).await {
+            Ok(_) => self.toast(format!("已导出到：{path}")),
+            Err(e) => self.toast(format!("导出失败：{e}")),
+        }
+    }
+
+    /// `scope`：all / folder / request；`markdown` 决定输出 Markdown 手册或 JSON 集合。
+    async fn do_export(&mut self, scope: &str, markdown: bool) {
+        let result = match scope {
+            "folder" => {
+                let id = self.target_folder_id();
+                if id.is_empty() {
+                    self.toast("请先选中要导出的目录或请求");
+                    return;
+                }
+                repository::export_collection(Some(&id)).await
+            }
+            "request" => {
+                let id = self.current_request_id.clone();
+                if id.is_empty() {
+                    self.toast("请先选中要导出的请求");
+                    return;
+                }
+                repository::export_single_request(&id).await
+            }
+            _ => repository::export_collection(None).await,
+        };
+        match result {
+            Ok(file) => self.export_to_file(file, markdown).await,
+            Err(e) => self.toast(format!("导出失败：{e}")),
+        }
+    }
+
+    /// 调起原生打开面板，解析 JSON 集合并追加到当前目录，同时按变量名合并环境变量。
+    async fn do_import(&mut self) {
+        let Some(path) = platform::pick_open("导入请求集合（JSON）", &[("JSON 集合", &["json"])]).await
+        else {
+            return;
+        };
+        let text = match platform::read_text(&path).await {
+            Ok(text) => text,
+            Err(e) => {
+                self.toast(format!("导入失败：{e}"));
+                return;
+            }
+        };
+        let file = match transfer::parse_collection(&text) {
+            Ok(file) => file,
+            Err(e) => {
+                self.toast(format!("导入失败：{e}"));
+                return;
+            }
+        };
+        let parent = self.target_folder_id();
+        let location = self.target_folder_path();
+        match repository::import_collection(&file, &parent).await {
+            Ok(summary) => {
+                self.refresh_tree().await;
+                self.expand_nonce += 1;
+                self.tree_expanded_keys = expanded_keys_spec(&self.tree, self.expand_nonce);
+                self.toast(format!(
+                    "已导入到 {location}：{} 个文件夹、{} 个请求{}",
+                    summary.folders,
+                    summary.requests,
+                    if summary.variables > 0 {
+                        format!("、{} 个环境变量", summary.variables)
+                    } else {
+                        String::new()
+                    }
+                ));
+            }
+            Err(e) => self.toast(format!("导入失败：{e}")),
         }
     }
 }
@@ -697,11 +907,13 @@ impl MainView {
     #[callback]
     async fn on_tree_filter(&mut self, event: &Event) {
         self.tree_filter = event_text(event);
+        self.refresh_tree().await;
     }
 
     #[callback]
     async fn on_tree_filter_clear(&mut self) {
         self.tree_filter.clear();
+        self.refresh_tree().await;
     }
 
     #[callback]
@@ -747,6 +959,7 @@ impl MainView {
                 self.url.clear();
                 self.params = vec![blank_kv()];
                 self.headers = vec![blank_kv()];
+                self.form_fields = seed_form_fields();
                 self.body.clear();
                 self.body_type = "none".into();
                 self.auth_type = "none".into();
@@ -769,6 +982,26 @@ impl MainView {
         self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
     }
 
+    // ================= 导入 / 导出与接口文档 =================
+    #[callback]
+    async fn on_io_menu(&mut self, event: &Event) {
+        let (x, y) = event.pointer_pos.unwrap_or((1120.0, 46.0));
+        AppOverlay::IoMenu.popup(x, y);
+    }
+
+    #[callback]
+    async fn on_io_menu_select(&mut self, event: &Event) {
+        match event_text(event).as_str() {
+            "导入集合（JSON）" => self.do_import().await,
+            "导出全部集合（JSON）" => self.do_export("all", false).await,
+            "导出当前目录（JSON）" => self.do_export("folder", false).await,
+            "导出当前请求（JSON）" => self.do_export("request", false).await,
+            "导出接口文档（Markdown）" => self.do_export("all", true).await,
+            "导出当前目录文档（Markdown）" => self.do_export("folder", true).await,
+            _ => {}
+        }
+    }
+
     // ================= 帮助与复制 =================
     #[callback]
     async fn on_show_help(&mut self) {
@@ -776,7 +1009,16 @@ impl MainView {
     }
 
     #[callback]
+    async fn on_help_close(&mut self) {
+        AppOverlay::HelpDialog.hide();
+    }
+
+    #[callback]
     async fn on_copy_response(&mut self) {
+        if self.current_response.is_binary {
+            self.toast("二进制响应请点击右侧「下载」保存为文件");
+            return;
+        }
         if self.current_response.error.is_empty() {
             clipboard_put(&self.response_body);
             self.toast("响应内容已复制");
@@ -786,10 +1028,74 @@ impl MainView {
         }
     }
 
+    /// 下载响应文件：写出原始响应字节（二进制保真），文件名由服务端/URL/MIME 推断。
+    #[callback]
+    async fn on_download_response(&mut self, event: &Event) {
+        if self.meta_text.is_empty() || !self.current_response.error.is_empty() {
+            self.toast("暂无可下载的响应");
+            return;
+        }
+        let resp = self.current_response.clone();
+        if resp.is_binary && resp.raw_bytes.is_empty() {
+            self.toast("历史记录不含原始文件字节，请重新发送请求后下载");
+            return;
+        }
+        let bytes = if resp.raw_bytes.is_empty() {
+            resp.raw_body.clone().into_bytes()
+        } else {
+            resp.raw_bytes.clone()
+        };
+        let default_name = if resp.suggest_filename.is_empty() {
+            let ext = mime_guess::get_mime_extensions_str(&resp.content_type)
+                .and_then(|e| e.first().copied())
+                .unwrap_or("txt");
+            format!("response.{ext}")
+        } else {
+            sanitize_filename(&resp.suggest_filename)
+        };
+        let ext = std::path::Path::new(&default_name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let filters: &[(&str, &[&str])] = match ext.as_str() {
+            "png" => &[("PNG 图片", &["png"]), ("所有文件", &["*"])],
+            "jpg" | "jpeg" => &[("JPEG 图片", &["jpg", "jpeg"]), ("所有文件", &["*"])],
+            "gif" => &[("GIF 图片", &["gif"]), ("所有文件", &["*"])],
+            "webp" => &[("WebP 图片", &["webp"]), ("所有文件", &["*"])],
+            "pdf" => &[("PDF 文档", &["pdf"]), ("所有文件", &["*"])],
+            "zip" => &[("ZIP 压缩包", &["zip"]), ("所有文件", &["*"])],
+            "json" => &[("JSON 文件", &["json"]), ("所有文件", &["*"])],
+            "md" | "txt" | "csv" | "xml" => {
+                &[("文本文件", &["txt", "json", "md", "csv", "xml"]), ("所有文件", &["*"])]
+            }
+            _ => &[("所有文件", &["*"])],
+        };
+        // `old_value` 可指定预设保存路径（用于自动化点测）；正常点击时打开系统保存面板
+        let preset = event
+            .old_value
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let path = if !preset.trim().is_empty() {
+            preset
+        } else {
+            let Some(p) = platform::pick_save("下载响应文件", &default_name, filters).await else {
+                return;
+            };
+            p
+        };
+        match platform::write_file(&path, bytes).await {
+            Ok(_) => self.toast(format!("已下载：{path}（{} B）", resp.size_bytes)),
+            Err(e) => self.toast(format!("下载失败：{e}")),
+        }
+    }
+
     /// 响应体「原始 / 美化」切换（对齐原型 #btnTogglePretty）
     #[callback]
     async fn on_toggle_pretty(&mut self) {
-        if self.meta_text.is_empty() {
+        if self.meta_text.is_empty() || self.current_response.is_binary {
             return;
         }
         self.response_pretty = !self.response_pretty;
@@ -967,6 +1273,105 @@ impl MainView {
         self.mark_active_tab_dirty();
     }
 
+    // ---- form-data 字段（文本 / 文件上传） ----
+    fn form_index_by_event(&self, event: &Event) -> Option<usize> {
+        if let Some(id) = &event.repeater_item_key
+            && let Some(idx) = self.form_fields.iter().position(|f| &f.id == id)
+        {
+            return Some(idx);
+        }
+        event
+            .repeater_item_index
+            .filter(|&i| i < self.form_fields.len())
+    }
+
+    #[callback]
+    async fn on_form_toggle(&mut self, event: &Event) {
+        let checked = event.value.as_ref().and_then(|v| v.as_bool()).unwrap_or(false);
+        if let Some(idx) = self.form_index_by_event(event) {
+            self.form_fields[idx].enabled = if checked { 1 } else { 0 };
+        }
+        self.mark_active_tab_dirty();
+    }
+
+    #[callback]
+    async fn on_form_key_input(&mut self, event: &Event) {
+        if let Some(idx) = self.form_index_by_event(event) {
+            self.form_fields[idx].k = event_text(event);
+        }
+        self.mark_active_tab_dirty();
+    }
+
+    #[callback]
+    async fn on_form_value_input(&mut self, event: &Event) {
+        if let Some(idx) = self.form_index_by_event(event) {
+            self.form_fields[idx].v = event_text(event);
+            repository::normalize_form_fields(&mut self.form_fields);
+        }
+        self.mark_active_tab_dirty();
+    }
+
+    #[callback]
+    async fn on_form_kind_toggle(&mut self, event: &Event) {
+        if let Some(idx) = self.form_index_by_event(event) {
+            self.form_fields[idx].kind = if self.form_fields[idx].kind == "file" {
+                "text".into()
+            } else {
+                "file".into()
+            };
+            repository::normalize_form_fields(&mut self.form_fields);
+        }
+        self.mark_active_tab_dirty();
+    }
+
+    #[callback]
+    async fn on_form_pick_file(&mut self, event: &Event) {
+        let Some(idx) = self.form_index_by_event(event) else {
+            return;
+        };
+        // `old_value` 可指定预设路径（用于自动化点测）；正常点击时打开系统文件选择框
+        let preset = event
+            .old_value
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let path = if !preset.trim().is_empty() {
+            preset
+        } else {
+            let Some(p) = platform::pick_open("选择上传文件", &[("所有文件", &["*"])]).await else {
+                return;
+            };
+            p
+        };
+        let filename = std::path::Path::new(&path)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let field = &mut self.form_fields[idx];
+        field.kind = "file".into();
+        field.v = path;
+        field.file_name = filename;
+        repository::normalize_form_fields(&mut self.form_fields);
+        self.mark_active_tab_dirty();
+        self.toast(format!("已选择上传文件：{}", self.form_fields[idx].display));
+    }
+
+    #[callback]
+    async fn on_form_add(&mut self) {
+        self.form_fields.push(blank_form_field());
+        self.mark_active_tab_dirty();
+    }
+
+    #[callback]
+    async fn on_form_remove(&mut self, event: &Event) {
+        if let Some(idx) = self.form_index_by_event(event) {
+            self.form_fields.remove(idx);
+        }
+        repository::normalize_form_fields(&mut self.form_fields);
+        self.mark_active_tab_dirty();
+    }
+
     #[callback]
     async fn on_auth_type_change(&mut self, event: &Event) {
         self.auth_type = event_text(event);
@@ -1123,6 +1528,7 @@ impl MainView {
             headers_json: Some(repository::to_kv_json(&self.headers)),
             body_type: Some(self.body_type.clone()),
             body: Some(self.body.clone()),
+            form_data_json: Some(repository::to_form_json(&self.form_fields)),
             auth_type: Some(self.auth_type.clone()),
             auth_value: Some(self.auth_value.clone()),
             created_at: Some(now.clone()),
@@ -1163,7 +1569,8 @@ impl MainView {
             status_code: Some(resp.status_code),
             duration_ms: Some(resp.duration_ms),
             size_bytes: Some(resp.size_bytes),
-            response_body: Some(resp.body.clone()),
+            // 二进制响应不把提示文案写入历史，避免恢复历史时误当作正文
+            response_body: Some(if resp.is_binary { String::new() } else { resp.body.clone() }),
             response_headers: Some(resp.headers.clone()),
             error: Some(resp.error.clone()),
             created_at: Some(repository::now_str()),
@@ -1204,6 +1611,10 @@ impl MainView {
             headers: h.response_headers.clone().unwrap_or_default(),
             body: h.response_body.clone().unwrap_or_default(),
             raw_body: h.response_body.clone().unwrap_or_default(),
+            raw_bytes: Vec::new(),
+            suggest_filename: String::new(),
+            content_type: String::new(),
+            is_binary: false,
             error: h.error.clone().unwrap_or_default(),
         };
         let note = format!("历史记录 · {} {}", h.method.clone().unwrap_or_default(), h.url.clone().unwrap_or_default());
@@ -1242,6 +1653,8 @@ impl MainView {
             self.response_body.clear();
             self.response_headers.clear();
             self.response_raw.clear();
+            self.is_binary_response = 0;
+            self.current_response = ResponseData::default();
             self.status_label.clear();
             self.data_status.clear();
             self.meta_text.clear();

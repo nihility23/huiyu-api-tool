@@ -61,6 +61,7 @@ async fn sqlite_schema_and_crud_roundtrip() {
         headers_json: Some("[]".into()),
         body_type: Some("json".into()),
         body: Some("{\"a\":1}".into()),
+        form_data_json: Some("[]".into()),
         auth_type: Some("bearer".into()),
         auth_value: Some("tok-{{token}}".into()),
         created_at: Some(repository::now_str()),

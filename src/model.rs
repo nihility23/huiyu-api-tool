@@ -78,6 +78,37 @@ pub struct KVItem {
     pub v: String,
 }
 
+fn default_field_text() -> String {
+    "text".into()
+}
+
+/// `multipart/form-data` 字段行：支持文本值与本地文件两种类型。
+#[derive(Clone, Debug, Default, FieldAccessor, serde::Serialize, serde::Deserialize)]
+pub struct FormField {
+    #[key]
+    #[serde(default)]
+    pub id: String,
+    pub enabled: i32,
+    pub k: String,
+    /// 文本值或本地文件绝对路径（支持 `{{变量名}}`）
+    pub v: String,
+    /// "text" | "file"
+    #[serde(default = "default_field_text")]
+    pub kind: String,
+    /// 上传时使用的原始文件名（为空则取路径末段）
+    #[serde(default)]
+    pub file_name: String,
+    /// 值列展示文案：文本内容或文件名，供 Repeater 模板绑定
+    #[serde(default)]
+    pub display: String,
+    /// 值列占位提示：文件字段为「选择文件…」，文本字段为「字段值」
+    #[serde(default)]
+    pub value_hint: String,
+    /// 类型切换按钮文案：「文本」/「文件」
+    #[serde(default)]
+    pub kind_label: String,
+}
+
 /// 历史记录行（保留供可见性订阅与兼容）。
 #[derive(Clone, Debug, Default, FieldAccessor)]
 pub struct HistoryRow {
@@ -109,6 +140,8 @@ pub struct RequestSpec {
     pub url: String,
     pub params: Vec<KVItem>,
     pub headers: Vec<KVItem>,
+    /// `body_type == "form-data"` 时使用的表单字段（文本 / 文件）
+    pub form_fields: Vec<FormField>,
     pub body_type: String,
     pub body: String,
     pub auth_type: String,
@@ -125,8 +158,16 @@ pub struct ResponseData {
     pub headers: String,
     /// 美化后的 JSON 正文（用于默认展示）
     pub body: String,
-    /// 原始未格式化正文（用于「原始 / 美化」切换）
+    /// 原始未格式化正文（用于「原始 / 美化」切换；二进制响应为可读提示）
     pub raw_body: String,
+    /// 原始响应字节（下载时保真写出；从历史记录恢复时为空，降级用 raw_body 的 UTF-8 字节）
+    pub raw_bytes: Vec<u8>,
+    /// 建议下载文件名（Content-Disposition > URL 末段 > MIME 推断）
+    pub suggest_filename: String,
+    /// 响应 Content-Type（不含 charset 等参数）
+    pub content_type: String,
+    /// 是否为二进制响应（不展示乱码，提示下载保存）
+    pub is_binary: bool,
     pub error: String,
 }
 

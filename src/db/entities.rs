@@ -40,9 +40,12 @@ pub struct ApiRequestEntity {
     pub params_json: Option<String>,
     #[field(column = "headers_json")]
     pub headers_json: Option<String>,
-    /// "none" | "json" | "raw" | "form"
+    /// "none" | "json" | "raw" | "form" | "form-data"
     #[field(column = "body_type")]
     pub body_type: Option<String>,
+    /// form-data 字段 JSON（文本 / 文件），兼容旧库默认空数组
+    #[field(column = "form_data_json")]
+    pub form_data_json: Option<String>,
     #[field(column = "body")]
     pub body: Option<String>,
     /// "none" | "bearer"
