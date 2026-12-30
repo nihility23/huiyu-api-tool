@@ -2,9 +2,9 @@
 
 记录来源：从 `advice.md` 逐条落地到 `huiyu-gui` 框架层后归档。原条目编号保持不变，便于与业务层回退清单、发布总结逐条对照。
 
-**归档范围**：`advice.md` 累计 54 条（1–33 归 0.1.12；34–47、49–55 归 0.1.13；#48 为预留空号），**54 条全部完成**；`advice.md` 已清空。
+**归档范围**：`advice.md` 累计 56 条（1–33 归 0.1.12；34–47、49–56 归 0.1.13；#48 为预留空号），**56 条全部完成**；当前未闭环项见 [`advice.md`](advice.md)。
 
-**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–55 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
+**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–56 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
 
 ---
 
@@ -268,8 +268,18 @@
 - **业务回退**：三枚静态 `data-status` Label + `hidden` 表达式回退可保留（显示后 `text: {{status_label}}` 已可送达）；历史卡片派生色字段可按需迁回纯 `[data-method]` / `[data-status]` 选择器。
 - **验收单测**：`tree::style::tests::runtime_attr_overrides_match_selectors_without_mutating_bindings`、`ui::widget_factory::advice55_attr_selector_tests::{min_replay_keeps_selector_binding_across_layout_rebuild, quoted_style_attr_interpolation_replays_and_expands_tokens, initially_hidden_component_keeps_attr_bindings_for_reveal}`；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1720、`huiyu-gui-ui` 248）。
 
+### 57. 运行期选择器样式未覆盖「Repeater 合成节点」与「首次由 hidden 翻可见的新建件」
+- **现象**：按 #56 归档回退单个动态 `data-status` Label 与纯 `[data-method]` / `[data-status]` 选择器后，全新启动不换肤直接点击「发送」得到 `200 OK`：状态徽标白底黑字、历史卡片 `GET` / `200` 停在默认灰；换一次肤立即恢复，跨连续换肤保持。
+- **根因（两条复现单测钉死）**：① 回调收尾阶段 ① 属性最小重放先于阶段 ② 布局重建，新建件样式取自 `view.components` 的 DSL 烘值，① 下发的运行期选择器样式落在尚不存在的控件上；② Repeater 合成节点由 `expand_repeaters_in` 在行数据烘值后注入、不在 `attr_bindings` 里，`refresh_selector_styles` 按 `component_path` 遍历不到；同时 #54 的 `capture_inline(&injected)` 把解析期 Style 烘进模板母版的默认色误登记成 inline 基线，永久压住属性选择器。
+- **框架修复**：
+  - `huiyu-gui-core/src/ui/widget_factory.rs`：新增 `sync_runtime_selector_styles`，在 `build_widgets_for_view_sync` 与 `build_widgets_incremental_for_view_sync` 出 VIEW 写锁后统一收尾——克隆树按 `runtime_selector_attrs` 重跑 `apply_to_tree_with_overrides`，以 `runtime_style_applied` 为基线 diff 下发并刷新模板子件/继承底色；视图级早退避免全局 `ATTR_SELECTOR_KEYS` 被无关视图污染，`view.components` 仍是原始重放源。
+  - `huiyu-gui-ui/src/tree/style.rs`：新增 `capture_synthetic_inline_styles`，合成节点 inline 基线 = 模板母版解析期原始 inline + 骨架 `{{}}` 样式绑定烘值（含双引号字符串插值），不固化解析期 Style 烘入的默认色。
+  - `huiyu-gui-core/src/ui/style_sheet.rs`：`capture_synthetic_inline_into` / `commit_synthetic_inline` 读写锁分离，按轮覆盖合成节点 inline 基线（骨架按 index 复用时 id 不变、烘值可变）。
+- **业务回退（已解除）**：可删除 `HistoryCard.method_color` / `method_bg` / `status_color` 派生色字段，合并为单个动态 `data-status: {{data_status}}` Label 与纯 `[data-method]` / `[data-status]` 选择器。
+- **验收单测**：`ui::widget_factory::advice55_attr_selector_tests::{hidden_reveal_without_skin_replay_hits_runtime_selector_style, repeater_synthetic_node_without_skin_replay_hits_runtime_selector_style}`、`tree::style::tests::synthetic_inline_baseline_excludes_baked_class_defaults`；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1722、`huiyu-gui-ui` 249）。
+
 ---
 
 ## 全部归档完成
 
-`advice.md` 累计 55 条（1–33 归 0.1.12；34–47、49–56 归 0.1.13；#48 预留空号）已全部在框架侧修复并归档，`advice.md` 已清空。
+`advice.md` 累计 57 条（1–33 归 0.1.12；34–47、49–57 归 0.1.13；#48 预留空号）已全部在框架侧修复并归档，`advice.md` 已清空。
