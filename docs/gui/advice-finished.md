@@ -253,12 +253,23 @@
 - **框架修复**：
   - `huiyu-gui-ui/src/tree/style.rs`：新增 `StyleRule::has_attr_selector` / `attr_selector_keys` / `has_class_selector`，`component_path` / `component_at_path(_mut)` 与 `apply_styles_at_path_with_tokens`——按路径局部重放规则并构造从根到父的真实祖先链，使后代属性选择器（如 `[data-theme=dark] .card`）仍命中；inline 基线与 `live_bindings` 保护沿用 #54 口径。
   - `huiyu-gui-core/src/ui/style_sheet.rs`：新增进程级 `ATTR_SELECTOR_KEYS`（解析 `Style` 时登记 `[key=value]` 键与 `.class`）、`has_attribute_selectors` / `selector_attr_keys` / `reapply_styles_at_path`（全局规则走带祖先链的局部重放，私有规则按 `apply_to_tree` 同口径的路径作用域叠加）。
-  - `huiyu-gui-core/src/ui/widget_factory.rs`：`apply_attr_bindings` 与 `apply_attr_bindings_min` 两条重放出口收集选择器相关属性的求值结果，在释放视图/widget 锁后调用 `refresh_selector_styles`——把字面值回写 `view.components`（供后续换肤重放继续命中）、局部重算样式并把差异下发活件 + 请求全量重绘；无属性选择器规则时零分配早退。锁序固定 `VIEW_REGISTRY` → `widget_registry`。
+  - `huiyu-gui-core/src/ui/widget_factory.rs`：`apply_attr_bindings` 与 `apply_attr_bindings_min` 两条重放出口收集选择器相关属性的求值结果，在释放视图/widget 锁后调用 `refresh_selector_styles`——登记运行期覆盖层、局部重算样式并把差异下发活件 + 请求全量重绘；无属性选择器规则时零分配早退。锁序固定 `VIEW_REGISTRY` → `widget_registry`。
+  - **#56 修订**：覆盖值不再写 `view.components`（首版冲掉 `{{}}` 绑定源，被 #56 修正），改存 `ViewInfo::runtime_selector_attrs` 覆盖层；详见 §56。
 - **业务回退**：无需回退；业务侧 `status_fg` / `status_bg`、`method_color` / `method_bg` / `status_color` 声明式颜色字段保持兼容，可按需迁回纯 `[key=value]` 选择器。
-- **验收单测**：`tree::style::tests::apply_styles_at_path_recomputes_attribute_selectors_with_ancestors`（祖先链、inline 基线、运行期绑定保护、兄弟隔离）、`ui::widget_factory::advice55_attr_selector_tests::runtime_data_attr_binding_recomputes_style_attribute_selector`（全量与最小重放两条出口、组件树字面回灌）；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1717、`huiyu-gui-ui` 247）。
+- **验收单测**：`tree::style::tests::apply_styles_at_path_recomputes_attribute_selectors_with_ancestors`（祖先链、inline 基线、运行期绑定保护、兄弟隔离）、`ui::widget_factory::advice55_attr_selector_tests::runtime_data_attr_binding_recomputes_style_attribute_selector`（全量与最小重放两条出口、覆盖层与绑定源共存）；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1720、`huiyu-gui-ui` 248）。
+
+### 56. `Style` 属性选择器在回调收尾最小重放路径漏推绑定；活件样式属性插值未入绑定表
+- **现象**：按 #55 回退纯 `[key=value]` 后，点击「发送」的 `apply_attr_bindings_min` 唯独漏推 `attr=data-status`，状态徽标停在默认灰；`color: "{{status_fg}}"` / `background-color: "{{status_bg}}"` 在两条重放路径均无下发。
+- **根因（回归单测证实，非 `attr_index_ready` 陈旧）**：#55 首版 `refresh_selector_styles` 把求值字面值写进 `view.components`，将 `data-status: {{data_status}}` 冲成静态串；随后 `apply_layout_bindings` 整树重建 `attr_bindings.clear()` 后从失绑定的组件树重登，该绑定永久消失。另有双引号 `color: "{{field}}"` 被 tokenizer 产成 `AttrValue::String` 而未登记；初始 `hidden` 组件被主递归整支跳过、其 `{{}}` 绑定也未登记。
+- **框架修复**：
+  - `huiyu-gui-ui/src/tree/style.rs`：新增 `RuntimeAttrOverrides` 与 `matches_with` / `Ancestor::of_with` / `matches_chain_with` / `apply_styles_*_with_overrides`，选择器匹配（含后代链）优先读覆盖层，组件树始终保留原始 DSL 与 `{{}}` 重放源。
+  - `huiyu-gui-core/src/ui/style_sheet.rs`：`apply_to_tree_with_overrides` / `reapply_styles_at_path_with_overrides` 及私有作用域规则同步消费覆盖层。
+  - `huiyu-gui-core/src/ui/widget_factory.rs`：`ViewInfo::runtime_selector_attrs` + `runtime_style_applied`；`refresh_selector_styles` 在克隆树上局部重算并以「上次推给活件样式」为基线 diff（修复 `err → ok` 回落零 diff）；`reapply_styles_to_live_views` 同步消费覆盖层并刷新账本；四类建件登记器共用 `quoted_interpolation_expr` 支持双引号样式插值并展开 `var(--token)`；`is_hidden_component` 分支改走 `register_hidden_subtree_bindings`（与主递归共用 `register_attr_bindings_for_component`），隐藏件绑定照常登记。
+- **业务回退**：三枚静态 `data-status` Label + `hidden` 表达式回退可保留（显示后 `text: {{status_label}}` 已可送达）；历史卡片派生色字段可按需迁回纯 `[data-method]` / `[data-status]` 选择器。
+- **验收单测**：`tree::style::tests::runtime_attr_overrides_match_selectors_without_mutating_bindings`、`ui::widget_factory::advice55_attr_selector_tests::{min_replay_keeps_selector_binding_across_layout_rebuild, quoted_style_attr_interpolation_replays_and_expands_tokens, initially_hidden_component_keeps_attr_bindings_for_reveal}`；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1720、`huiyu-gui-ui` 248）。
 
 ---
 
 ## 全部归档完成
 
-`advice.md` 累计 54 条（1–33 归 0.1.12；34–47、49–55 归 0.1.13；#48 预留空号）已全部在框架侧修复并归档，`advice.md` 已清空。
+`advice.md` 累计 55 条（1–33 归 0.1.12；34–47、49–56 归 0.1.13；#48 预留空号）已全部在框架侧修复并归档，`advice.md` 已清空。
