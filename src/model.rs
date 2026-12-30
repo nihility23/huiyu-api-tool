@@ -60,12 +60,8 @@ pub struct HistoryCard {
     pub method: String,
     pub url: String,
     pub status: String,
-    /// 语义状态：`ok` / `warn` / `err`
+    /// 语义状态：`ok` / `warn` / `err`，由 Style `[data-status=...]` 选择器着色
     pub data_status: String,
-    /// 声明式绑定颜色（Style 属性选择器对 `{{}}` 绑定不重算，见 advice #55）
-    pub method_color: String,
-    pub method_bg: String,
-    pub status_color: String,
     pub duration: String,
     pub time: String,
 }
@@ -74,6 +70,7 @@ pub struct HistoryCard {
 #[derive(Clone, Debug, Default, FieldAccessor, serde::Serialize, serde::Deserialize)]
 pub struct KVItem {
     #[key]
+    #[serde(default)]
     pub id: String,
     /// 0/1 启用状态；Repeater 复选框以 `{{enabled == 1}}` 绑定
     pub enabled: i32,

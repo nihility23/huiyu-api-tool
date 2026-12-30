@@ -30,7 +30,7 @@ Style { selector: ".skin-panel" background-color: "var(--panel-bg)" }
 Style { selector: ".skin-panel-text" color: "var(--panel-text)" background-color: "var(--panel-bg)" }
 
 # ---- 顶栏 ----
-Style { selector: ".skin-brand-logo" background-color: "var(--primary)" color: "var(--on-primary)" }
+Style { selector: ".skin-brand-logo" background-color: "transparent" color: "var(--on-primary)" }
 Style { selector: ".skin-skinbar" background-color: "var(--surface-alt)" border-color: "var(--border)" }
 Style { selector: ".skin-skin-dot" background-color: "var(--surface-alt)" border-width: 0px border-color: "transparent" }
 Style { selector: ".skin-skin-dot[selected=true]" border-width: 2px border-color: "var(--text)" }

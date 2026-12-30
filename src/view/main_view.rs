@@ -213,13 +213,9 @@ pub struct MainView {
     pub env_vars: Vec<KVItem>,
     #[default = ""]
     pub status_label: String,
-    /// 语义状态 `ok` / `warn` / `err`；颜色经 `status_fg` / `status_bg` 声明式绑定
+    /// 语义状态 `ok` / `warn` / `err`；由 Style `[data-status=...]` 选择器着色
     #[default = ""]
     pub data_status: String,
-    #[default = ""]
-    pub status_fg: String,
-    #[default = ""]
-    pub status_bg: String,
     #[default = ""]
     pub meta_text: String,
     pub response_body: String,
@@ -352,15 +348,6 @@ impl MainView {
         self.history_count = self.current_history.len() as i32;
     }
 
-    /// 语义状态 → 主题 token 色（Style 属性选择器不随 `{{}}` 运行期重算，见 advice #55）
-    fn status_tokens(data_status: &str) -> (&'static str, &'static str) {
-        match data_status {
-            "ok" => ("var(--success)", "var(--success-light)"),
-            "warn" => ("var(--warning)", "var(--warning-light)"),
-            _ => ("var(--danger)", "var(--danger-light)"),
-        }
-    }
-
     fn refresh_tabs(&mut self) {
         for tab in &mut self.open_tabs {
             if let Some(node) = self.node_map.get(&tab.key) {
@@ -412,17 +399,12 @@ impl MainView {
                         } else {
                             "err"
                         };
-                        let (method_color, method_bg) = Skin::method_tokens(&method);
-                        let (status_color, _) = Self::status_tokens(data_status);
                         HistoryCard {
                             key: h.id.clone().unwrap_or_default(),
                             method,
                             url: h.url.clone().unwrap_or_default(),
                             status,
                             data_status: data_status.into(),
-                            method_color: method_color.into(),
-                            method_bg: method_bg.into(),
-                            status_color: status_color.into(),
                             duration: format!("{} ms", h.duration_ms.unwrap_or(0)),
                             time: h.created_at.clone().unwrap_or_default(),
                         }
@@ -489,6 +471,32 @@ impl MainView {
         String::new()
     }
 
+    /// 目标父文件夹的展示路径（如「认证与登录 /」），对齐 PDF 原型新建请求弹窗的「位置：」提示。
+    fn target_folder_path(&self) -> String {
+        let mut parts = Vec::new();
+        let mut cur = self.target_folder_id();
+        let mut seen = std::collections::HashSet::new();
+        while !cur.is_empty() && seen.insert(cur.clone()) {
+            match self.node_map.get(&cur) {
+                Some(node) => {
+                    if let Some(name) = node.name.as_deref() {
+                        if !name.is_empty() {
+                            parts.push(name.to_string());
+                        }
+                    }
+                    cur = node.parent_id.clone().unwrap_or_default();
+                }
+                None => break,
+            }
+        }
+        parts.reverse();
+        if parts.is_empty() {
+            "/".into()
+        } else {
+            format!("{} /", parts.join(" / "))
+        }
+    }
+
     /// 底部居中轻提示（对齐原型 `toast(msg)`，使用框架 `Notification` 能力）
     fn toast(&mut self, msg: impl Into<String>) {
         let msg = msg.into();
@@ -541,8 +549,6 @@ impl MainView {
         if resp.status_code == 0 && resp.error.is_empty() {
             self.status_label.clear();
             self.data_status.clear();
-            self.status_fg.clear();
-            self.status_bg.clear();
             self.meta_text.clear();
             self.response_body.clear();
             self.response_lang = "plain".into();
@@ -555,9 +561,6 @@ impl MainView {
         self.response_raw = resp.raw_body.clone();
         self.status_label = resp.status_label();
         self.data_status = resp.data_status().into();
-        let (fg, bg) = Self::status_tokens(self.data_status.as_str());
-        self.status_fg = fg.into();
-        self.status_bg = bg.into();
         self.response_body = if !resp.error.is_empty() {
             resp.error.clone()
         } else if self.response_pretty {
@@ -816,14 +819,14 @@ impl MainView {
         let target = self.ctx_node_id.clone();
         match label.as_str() {
             "新建子文件夹" => {
-                let parent = self.target_folder_id();
-                self.dlg_parent_id = parent;
-                self.open_name_dialog("sub_folder", "新建子文件夹", "输入文件夹名称（可继续嵌套子文件夹）", "新文件夹");
+                self.dlg_parent_id = self.target_folder_id();
+                let hint = format!("位置：{}", self.target_folder_path());
+                self.open_name_dialog("sub_folder", "新建子文件夹", &hint, "新文件夹");
             }
             "新建请求" => {
-                let parent = self.target_folder_id();
-                self.dlg_parent_id = parent;
-                self.open_name_dialog("sub_request", "新建请求", "输入请求名称", "新请求");
+                self.dlg_parent_id = self.target_folder_id();
+                let hint = format!("位置：{}", self.target_folder_path());
+                self.open_name_dialog("sub_request", "新建请求", &hint, "未命名请求");
             }
             "重命名" => {
                 if !target.is_empty() {
@@ -848,19 +851,21 @@ impl MainView {
     #[callback]
     async fn on_new_folder(&mut self) {
         self.dlg_parent_id = self.target_folder_id();
-        self.open_name_dialog("sub_folder", "新建文件夹", "输入文件夹名称（支持多级嵌套）", "新文件夹");
+        let hint = format!("位置：{}", self.target_folder_path());
+        self.open_name_dialog("sub_folder", "新建文件夹", &hint, "新文件夹");
     }
 
     #[callback]
     async fn on_new_request(&mut self) {
         self.dlg_parent_id = self.target_folder_id();
-        self.open_name_dialog("sub_request", "新建请求", "输入请求名称", "新请求");
+        let hint = format!("位置：{}", self.target_folder_path());
+        self.open_name_dialog("sub_request", "新建请求", &hint, "未命名请求");
     }
 
     #[callback]
     async fn on_new_standalone(&mut self) {
         self.dlg_parent_id = String::new();
-        self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
+        self.open_name_dialog("sub_request", "新建请求", "位置：/", "未命名请求");
     }
 
     #[callback]
@@ -1239,8 +1244,6 @@ impl MainView {
             self.response_raw.clear();
             self.status_label.clear();
             self.data_status.clear();
-            self.status_fg.clear();
-            self.status_bg.clear();
             self.meta_text.clear();
             if !self.active_tab_key.is_empty() {
                 let next = self.active_tab_key.clone();

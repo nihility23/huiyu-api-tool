@@ -2,6 +2,7 @@
 
 use huiyu_db_mapper::huiyu_db_mapper_core::query::query_wrapper::QueryWrapper;
 use huiyu_db_mapper::huiyu_db_mapper_impl::query::base_mapper::BaseMapper;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::db::entities::{ApiHistoryEntity, ApiNodeEntity, ApiRequestEntity, AppSettingEntity};
@@ -16,7 +17,7 @@ pub fn new_id() -> String {
     Uuid::new_v4().simple().to_string()
 }
 
-/// 建表；首次运行时种入一组多级文件夹示例，便于开箱体验。
+/// 建表；首次运行时按 PDF 原型种入「电商服务平台」多级示例集合，便于开箱体验。
 pub async fn init_schema() -> Result<(), String> {
     SchemaMapper::create_node_table().await.map_err(|e| e.to_string())?;
     SchemaMapper::create_request_table().await.map_err(|e| e.to_string())?;
@@ -30,20 +31,32 @@ pub async fn init_schema() -> Result<(), String> {
     Ok(())
 }
 
+/// 按 PDF 原型首屏种入 12 个文件夹、11 个请求；`sort_order` 与深度优先展示顺序一致，
+/// 保证首次打开的请求为「获取短信验证码」（POST `{{baseUrl}}/api/auth/sms-code`）。
 async fn seed_demo() -> Result<(), String> {
     let t = now_str();
-    let root = new_id();
-    let users = new_id();
-    let orders = new_id();
+    let mut folder_ids: HashMap<&str, String> = HashMap::new();
 
+    // (语义 key, 父文件夹 key, 名称, sort_order)
     let folders = [
-        (root.clone(), String::new(), "示例集合", 0),
-        (users.clone(), root.clone(), "用户管理", 0),
-        (orders.clone(), root.clone(), "订单管理", 1),
+        ("ecom", "", "电商服务平台", 0),
+        ("user", "ecom", "用户中心", 1),
+        ("auth", "user", "认证与登录", 2),
+        ("profile", "user", "用户资料", 3),
+        ("goods", "ecom", "商品与库存", 4),
+        ("goods_mgr", "goods", "商品管理", 5),
+        ("stock", "goods", "库存查询（三级目录）", 6),
+        ("stock_snap", "stock", "实时快照", 7),
+        ("pay", "ecom", "支付网关", 8),
+        ("order", "pay", "订单服务", 9),
+        ("refund", "pay", "退款服务", 10),
+        ("tools", "ecom", "公共工具", 11),
     ];
-    for (id, parent_id, name, sort_order) in folders {
+    for (key, parent, name, sort_order) in folders {
+        let id = new_id();
+        let parent_id = folder_ids.get(parent).cloned().unwrap_or_default();
         let e = ApiNodeEntity {
-            id: Some(id),
+            id: Some(id.clone()),
             parent_id: Some(parent_id),
             name: Some(name.into()),
             node_type: Some("folder".into()),
@@ -52,37 +65,37 @@ async fn seed_demo() -> Result<(), String> {
             updated_at: Some(t.clone()),
         };
         NodeMapper::insert(&mut e.clone()).await.map_err(|e| e.to_string())?;
+        folder_ids.insert(key, id);
     }
 
+    // (父文件夹 key, 名称, method, url, params_json, headers_json, body_type, body, sort_order)
     let reqs = [
         (
-            new_id(), users.clone(), "获取用户列表", "GET",
-            "https://httpbin.org/get", "[]",
-            r#"[{"enabled":true,"k":"page","v":"1"},{"enabled":true,"k":"size","v":"20"}]"#,
-            "none", "", "none", "",
+            "auth", "获取短信验证码", "POST", "{{baseUrl}}/api/auth/sms-code",
+            r#"[{"id":"p_sms_scene","enabled":1,"k":"scene","v":"login"}]"#,
+            r#"[{"id":"h_sms_ct","enabled":1,"k":"Content-Type","v":"application/json"}]"#,
+            "none", "", 12,
         ),
-        (
-            new_id(), users.clone(), "创建用户", "POST",
-            "https://httpbin.org/post", "[]",
-            r#"[{"enabled":true,"k":"Content-Type","v":"application/json"}]"#,
-            "json", "{\n  \"name\": \"张三\",\n  \"age\": 28\n}", "none", "",
-        ),
-        (
-            new_id(), orders.clone(), "查询订单", "GET",
-            "https://httpbin.org/get", "[]", "[]", "none", "", "none", "",
-        ),
-        (
-            new_id(), String::new(), "健康检查", "GET",
-            "https://httpbin.org/status/200", "[]", "[]", "none", "", "none", "",
-        ),
+        ("auth", "手机号登录", "POST", "{{baseUrl}}/api/auth/login", "[]", "[]", "json", "{\n  \"phone\": \"138****8000\",\n  \"code\": \"\"\n}", 13),
+        ("profile", "查询用户详情", "GET", "{{baseUrl}}/api/users/profile", "[]", "[]", "none", "", 14),
+        ("profile", "更新用户资料", "PUT", "{{baseUrl}}/api/users/profile", "[]", "[]", "json", "{\n  \"nickname\": \"\"\n}", 15),
+        ("goods_mgr", "商品列表", "GET", "{{baseUrl}}/api/products", "[]", "[]", "none", "", 16),
+        ("goods_mgr", "创建商品", "POST", "{{baseUrl}}/api/products", "[]", "[]", "json", "{\n  \"name\": \"\"\n}", 17),
+        ("stock_snap", "查询 SKU 库存", "GET", "{{baseUrl}}/api/inventory/sku", "[]", "[]", "none", "", 18),
+        ("order", "创建订单", "POST", "{{baseUrl}}/api/orders", "[]", "[]", "json", "{\n  \"skuId\": \"\"\n}", 19),
+        ("order", "查询订单", "GET", "{{baseUrl}}/api/orders", "[]", "[]", "none", "", 20),
+        ("refund", "申请退款", "POST", "{{baseUrl}}/api/refunds", "[]", "[]", "json", "{\n  \"orderId\": \"\"\n}", 21),
+        ("tools", "健康检查", "GET", "{{baseUrl}}/api/health", "[]", "[]", "none", "", 22),
     ];
-    for (id, parent_id, name, method, url, params_json, headers_json, body_type, body, auth_type, auth_value) in reqs {
+    for (parent, name, method, url, params_json, headers_json, body_type, body, sort_order) in reqs {
+        let id = new_id();
+        let parent_id = folder_ids.get(parent).cloned().unwrap_or_default();
         let node = ApiNodeEntity {
             id: Some(id.clone()),
             parent_id: Some(parent_id),
             name: Some(name.to_string()),
             node_type: Some("request".into()),
-            sort_order: Some(0),
+            sort_order: Some(sort_order),
             created_at: Some(t.clone()),
             updated_at: Some(t.clone()),
         };
@@ -96,8 +109,8 @@ async fn seed_demo() -> Result<(), String> {
             headers_json: Some(headers_json.into()),
             body_type: Some(body_type.into()),
             body: Some(body.into()),
-            auth_type: Some(auth_type.into()),
-            auth_value: Some(auth_value.into()),
+            auth_type: Some("none".into()),
+            auth_value: Some(String::new()),
             created_at: Some(t.clone()),
             updated_at: Some(t.clone()),
         };

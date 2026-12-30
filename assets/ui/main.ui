@@ -52,8 +52,19 @@ Window {
                 width: 0
                 height: match_parent
                 weight: 1
-                justify-content: center
+                space: 10px
+                justify-content: "end"
                 v-align: center
+                Button {
+                    class: "skin-icon-btn"
+                    icon: "assets/ui/common/icons/help.svg"
+                    icon-width: 16px
+                    icon-height: 16px
+                    width: 26px
+                    height: 26px
+                    border-radius: 6px
+                    @click: "on_show_help"
+                }
                 HLayout {
                     class: "skin-skinbar"
                     width: wrap_content
@@ -79,36 +90,6 @@ Window {
                         }
                     }
                     Label { class: "skin-muted" text: {{skin_name}} font-size: 11px width: 46px height: wrap_content }
-                }
-            }
-
-            HLayout {
-                width: 250px
-                height: match_parent
-                space: 8px
-                justify-content: "end"
-                v-align: center
-                HLayout {
-                    class: "skin-badge-local"
-                    width: wrap_content
-                    height: 24px
-                    padding-left: 10px
-                    padding-right: 10px
-                    space: 6px
-                    border-radius: 999px
-                    v-align: center
-                    FrameLayout { width: 6px height: 6px border-radius: 3px background-color: "var(--success)" }
-                    Label { text: "已就绪 · 无需登录" font-size: 11px font-weight: medium width: wrap_content height: wrap_content }
-                }
-                Button {
-                    class: "skin-icon-btn"
-                    icon: "assets/ui/common/icons/help.svg"
-                    icon-width: 16px
-                    icon-height: 16px
-                    width: 26px
-                    height: 26px
-                    border-radius: 6px
-                    @click: "on_show_help"
                 }
             }
         }
@@ -729,8 +710,6 @@ Window {
                                                                     class: "skin-hist-method"
                                                                     data-method: {{method}}
                                                                     text: {{method}}
-                                                                    color: "{{method_color}}"
-                                                                    background-color: "{{method_bg}}"
                                                                     font-size: 9.5px
                                                                     font-weight: bold
                                                                     width: 42px
@@ -743,7 +722,6 @@ Window {
                                                                     class: "skin-hist-status"
                                                                     data-status: {{data_status}}
                                                                     text: {{status}}
-                                                                    color: "{{status_color}}"
                                                                     font-size: 11px
                                                                     font-weight: bold
                                                                     width: 48px
@@ -800,13 +778,11 @@ Window {
                                     space: 10px
                                     v-align: center
                                     Label { class: "skin-title" text: "响应" font-size: 12px font-weight: bold width: wrap_content height: 24px }
-                                                    Label {
-                                                        class: "skin-status-pill"
-                                                        data-status: {{data_status}}
-                                                        text: {{status_label}}
-                                                        color: "{{status_fg}}"
-                                                        background-color: "{{status_bg}}"
-                                                        font-size: 11px
+                                    Label {
+                                        class: "skin-status-pill"
+                                        data-status: {{data_status}}
+                                        text: {{status_label}}
+                                        font-size: 11px
                                         font-weight: bold
                                         width: wrap_content
                                         height: 22px
@@ -816,8 +792,6 @@ Window {
                                         hidden: {{meta_text == ""}}
                                     }
                                     Label { class: "skin-muted" text: {{meta_text}} font-size: 11px width: 0 weight: 1 height: 22px }
-                                    Label { class: "skin-mock-tag" text: "HTTP 响应" font-size: 10px width: wrap_content height: 20px padding-left: 7px padding-right: 7px border-width: 1px border-radius: 5px hidden: {{meta_text == ""}} }
-                                    Label { width: 0 weight: 1 height: 22px }
                                     Button {
                                         class: "skin-icon-btn"
                                         icon: "assets/ui/common/icons/copy.svg"
@@ -852,7 +826,7 @@ Window {
                                     Label { class: "skin-empty-title" text: "等待发送请求" font-size: 12px font-weight: bold width: wrap_content height: 20px h-align: center }
                                     Label {
                                         class: "skin-empty-desc"
-                                        text: "点击上方「发送」查看响应结果。内置模拟数据，无需后端即可完整体验交互。"
+                                        text: "点击上方「发送」发起真实 HTTP 请求，响应内容与耗时将显示在这里，并写入本地 SQLite 历史。"
                                         font-size: 11px
                                         width: wrap_content
                                         height: 34px
