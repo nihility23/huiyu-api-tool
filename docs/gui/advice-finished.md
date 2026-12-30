@@ -2,9 +2,9 @@
 
 记录来源：从 `advice.md` 逐条落地到 `huiyu-gui` 框架层后归档。原条目编号保持不变，便于与业务层回退清单、发布总结逐条对照。
 
-**归档范围**：`advice.md` 累计 33 条（原 30 条 + 新增阻塞 31–33），**33 条全部完成**（1–33）；`advice.md` 已清空并移除。
+**归档范围**：`advice.md` 累计 54 条（1–33 归 0.1.12；34–47、49–55 归 0.1.13；#48 为预留空号），**54 条全部完成**；`advice.md` 已清空。
 
-**归属版本**：`huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
+**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–55 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
 
 ---
 
@@ -208,3 +208,57 @@
 ## 归档完成
 
 33 条已全部解除，框架侧修复与业务回退指引一一对应。真机验收 0.1.12 时又发现 6 处与 §31–§33 同根的框架缺口（编号 34–39），0.1.13 高保真复刻再发现 15 处（编号 40–47、49–54），均已重新登记于 [`advice.md`](advice.md) 并在框架侧补齐。
+
+---
+
+## 七、0.1.13 真机高保真复刻（34–47、49–55）
+
+> 本批 21 条的详细修复说明、业务回退与验收命令见 `huiyu-gui/docs/release/发布总结-0.1.13.md`。以下逐条归档框架修复要点，编号与修复注释一一对应（#48 为预留空号）。
+
+### 34–38. Tab 声明式页集合与复合 header
+- **34**：`collect_layout_bindings_from_tree` / `register_dialog_inner_bindings` 对 `TabItemLayout` / `TabLabelTemplate` / `TabLeading` / `TabTrailing` 模板子树停钻，避免模板 `{{}}` 被视图级求值；`item_node_hidden` 稀疏 `header_vars` 缺省 `"0"`。
+- **35**：`create_widget("Tab")` 用 `wrap_content(child)` 剥离 `TabItemLayout` / `TabLabelTemplate` 逻辑包裹，`render_tab_item` 的 Label 改走 `resolve_item_text_with_vars`。
+- **36**：新增 `WidgetRegistry::find_tab_ptr_by_id` 穿透 Splitter，`is_widget_tab` / `set_tab_pages_data` 同口径，页集合变化时请求全量重绘。
+- **37**：`set_pages_from_data` 在 `item_template` 存在时按逐页 `header_vars` 调用 `estimate_item_width_with_vars` 重算页宽。
+- **38**：`TabPage { data-*={{field}} }` 以 `page:{idx}:{var}` 伪属性登记进 Tab 自身 `attr_bindings`；`set_widget_attr` 经 `find_tab_ptr_by_id` 分发到 `TabControl::set_page_header_var`；建件期跳过 `Interpolation` / `Expression` 字面化。
+- **验收**：`advice33_tab_declarative_pages_tests`、`tab::item_header_template_tests`；真机标签栏、计数 pill、dirty 圆点声明式驱动。
+
+### 39–43. Tab 纹理、输入下钻与空态
+- **39**（自 0.1.12 顺延）：`resolve_item_text_with_vars` 仅在未声明 `text` 时回退页标题；Label 分支按自身 `height` / `v-align` / `h-align` / `border-radius` 计算背景盒，不拉成竖条。
+- **40**：`TabNoopRender` + `page_scrollviews()` 下钻 `ScrollView → Repeater → Input` 的点击/字符/按键/焦点；`input.rs` 补 `set_cursor_from_click_cached` / `start_drag_selection_cached` 并冒泡 `@input`。
+- **41**：`expand_repeaters_in` 空列表分支把 `Empty` 归一化为透明 `VLayout`。
+- **42**：新增 `tab-indicator-position: "top" | "bottom"`（`tab.rs::tab_indicator_top`），顶缘绘制 2px 主色线。
+- **43**：新增 `tab-item-divider: true`（`tab.rs::tab_item_divider`），页签右缘绘制 1px 竖线。
+- **验收**：`tab::item_header_template_tests::item_template_decorative_label_keeps_own_box_and_empty_text`、`page_scrollview_input_downlink_supports_click_char_and_key`；真机 Params/Headers 逐字可编辑。
+
+### 44–47. Splitter 内 Select 与 Tree 行模板
+- **44**：`splitter.rs::hit_content_child` 补 `Select` 分支，冒泡 `InnerSelectOverlayReq` / `@change`，`take_pending_overlay` 交 `widget_trait.rs` 登记 `overlay_inner_sources`。
+- **45**：`widget_trait.rs` Tree 建件臂补齐 `auto-icon` 解析，消除双图标重叠。
+- **46**：`tree.rs::visible_hlayout_children` 按 `RowDataCtx` 逐行解析 `hidden: "{{field}}"`，绘制与命中共用 `calc_hlayout_child_positions`。
+- **47**：`tree.rs::render_label_at` 解析 `font-weight`（含行插值），`550 → SemiBold` / `700 → Bold` / `450 → Medium`。
+- **验收**：`splitter_panel_select_expands_and_bubbles_overlay`、`tree_auto_icon_false_honored_at_creation`、`row_template_hlayout_hidden_interpolates_per_row`；`tree::tests` 全绿。
+
+### 49–54. Overlay 冒泡、视口、绑定与换肤重放
+- **49**：`splitter.rs`（`TabStripAction::Ignored`、嵌套 Splitter）与 `scrollview.rs`（Tab 转发）回收 `tab.take_pending_overlay()`。
+- **50**：`splitter.rs` / `scrollview.rs` 同步 `tab.viewport_width / viewport_height`；`tab.rs` / `splitter.rs` Select 视口回退改为 `self.x + self.width` / `self.y + self.height`。
+- **51**：`splitter.rs::find_widget_by_id` 下钻 `TabControl` / `ScrollView`（`cw.as_ref()` 避免双重解引用），打通 Overlay 命中反查。
+- **52**：`TabControl.bound_current` 记录 `current: {{field}}` 目标，页集合重注后优先重放。
+- **53**：`reapply_styles_to_live_views` 移除 `view.components = styled;`，始终保留原始 `var(--token)` 重放源。
+- **54**：`expand_repeaters_in` 注入合成节点前调用 `style_sheet::capture_inline(&injected)`，`style.rs` 抽出 `inline_styles_of(comp)`，换肤重放守住行数据烘出的 inline 色。
+- **验收**：`splitter_bubbles_tab_page_select_overlay`、`bound_current_survives_pages_reinjection`、`advice53_skin_replay_tests::consecutive_skin_changes_replay_from_original_token_refs`、`tree::style::tests::synthetic_repeater_node_keeps_baked_inline_over_class_rule`。
+
+### 55. `Style` 属性选择器 `[key=value]` 不随 `{{field}}` 运行期绑定重算
+- **现象**：响应状态徽标 `405 Method Not Allowed` 与历史卡片 `POST` / 状态码始终为默认灰，未套用 `.skin-status-pill[data-status=err]`、`.skin-hist-method[data-method=POST]`、`.skin-hist-status[data-status=err]` 的主题色。
+- **根因**：`huiyu-gui-ui/src/tree/style.rs::apply_styles_rec` 在解析期按 `INLINE_STYLES` 快照 + `StyleRule` 烘进属性选择器结果；`data-status: {{data_status}}` / `data-method: {{method}}` 在解析期是 `AttrValue::Interpolation`，无法匹配 `[data-status=err]`。运行期 `WidgetFactory::sync_view_data` 只把求值字面值写进 `view.components` 与活件 `set_widget_attr`，**不重跑 `apply_to_tree`**，故选择器规则永不被重新求值。
+- **框架修复**：
+  - `huiyu-gui-ui/src/tree/style.rs`：新增 `StyleRule::has_attr_selector` / `attr_selector_keys` / `has_class_selector`，`component_path` / `component_at_path(_mut)` 与 `apply_styles_at_path_with_tokens`——按路径局部重放规则并构造从根到父的真实祖先链，使后代属性选择器（如 `[data-theme=dark] .card`）仍命中；inline 基线与 `live_bindings` 保护沿用 #54 口径。
+  - `huiyu-gui-core/src/ui/style_sheet.rs`：新增进程级 `ATTR_SELECTOR_KEYS`（解析 `Style` 时登记 `[key=value]` 键与 `.class`）、`has_attribute_selectors` / `selector_attr_keys` / `reapply_styles_at_path`（全局规则走带祖先链的局部重放，私有规则按 `apply_to_tree` 同口径的路径作用域叠加）。
+  - `huiyu-gui-core/src/ui/widget_factory.rs`：`apply_attr_bindings` 与 `apply_attr_bindings_min` 两条重放出口收集选择器相关属性的求值结果，在释放视图/widget 锁后调用 `refresh_selector_styles`——把字面值回写 `view.components`（供后续换肤重放继续命中）、局部重算样式并把差异下发活件 + 请求全量重绘；无属性选择器规则时零分配早退。锁序固定 `VIEW_REGISTRY` → `widget_registry`。
+- **业务回退**：无需回退；业务侧 `status_fg` / `status_bg`、`method_color` / `method_bg` / `status_color` 声明式颜色字段保持兼容，可按需迁回纯 `[key=value]` 选择器。
+- **验收单测**：`tree::style::tests::apply_styles_at_path_recomputes_attribute_selectors_with_ancestors`（祖先链、inline 基线、运行期绑定保护、兄弟隔离）、`ui::widget_factory::advice55_attr_selector_tests::runtime_data_attr_binding_recomputes_style_attribute_selector`（全量与最小重放两条出口、组件树字面回灌）；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1717、`huiyu-gui-ui` 247）。
+
+---
+
+## 全部归档完成
+
+`advice.md` 累计 54 条（1–33 归 0.1.12；34–47、49–55 归 0.1.13；#48 预留空号）已全部在框架侧修复并归档，`advice.md` 已清空。
