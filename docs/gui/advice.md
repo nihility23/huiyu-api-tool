@@ -1,5 +1,7 @@
-# huiyu-gui 框架缺陷清单（已清空）
+# huiyu-gui 框架缺陷清单
 
-> `advice.md` 累计 57 条（1–33 归 `0.1.12`；34–47、49–57 归 `0.1.13`；#48 为预留空号）已全部在框架侧修复并归档至 [`advice-finished.md`](advice-finished.md)。
+> `advice.md` 累计 60 条已修复条目（1–33 归 `0.1.12`；34–47、49–57 归 `0.1.13`；59–62 归 `0.1.14`；#48 为预留空号，#58 为截图误报已撤销）已全部在框架侧修复并归档至 [`advice-finished.md`](advice-finished.md)。
 >
-> 框架侧修复说明与验收口径见 `huiyu-gui/docs/release/发布总结-0.1.12.md` 与 `huiyu-gui/docs/release/发布总结-0.1.13.md`。本文件当前无待修条目。
+> 框架侧修复说明与验收口径见 `huiyu-gui/docs/release/发布总结-0.1.12.md`、`发布总结-0.1.13.md` 与 `发布总结-0.1.14.md`。
+
+（当前无待框架修复条目）

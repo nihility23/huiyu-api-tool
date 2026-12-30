@@ -2,9 +2,9 @@
 
 记录来源：从 `advice.md` 逐条落地到 `huiyu-gui` 框架层后归档。原条目编号保持不变，便于与业务层回退清单、发布总结逐条对照。
 
-**归档范围**：`advice.md` 累计 56 条（1–33 归 0.1.12；34–47、49–56 归 0.1.13；#48 为预留空号），**56 条全部完成**；当前未闭环项见 [`advice.md`](advice.md)。
+**归档范围**：`advice.md` 累计 60 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62 归 0.1.14；#48 为预留空号、#58 为截图误报撤销），**全部在框架侧闭环**；当前未闭环项见 [`advice.md`](advice.md)。
 
-**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–56 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
+**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–57 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）；59–62 归 `huiyu-gui 0.1.14`（见 `huiyu-gui/docs/release/发布总结-0.1.14.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
 
 ---
 
@@ -278,8 +278,39 @@
 - **业务回退（已解除）**：可删除 `HistoryCard.method_color` / `method_bg` / `status_color` 派生色字段，合并为单个动态 `data-status: {{data_status}}` Label 与纯 `[data-method]` / `[data-status]` 选择器。
 - **验收单测**：`ui::widget_factory::advice55_attr_selector_tests::{hidden_reveal_without_skin_replay_hits_runtime_selector_style, repeater_synthetic_node_without_skin_replay_hits_runtime_selector_style}`、`tree::style::tests::synthetic_inline_baseline_excludes_baked_class_defaults`；`cargo check --workspace --all-targets` 0 warning / 0 error，`cargo test --workspace --lib` 全绿（`huiyu-gui-core` 1722、`huiyu-gui-ui` 249）。
 
+### 59. Repeater 合成 / Tab 页内 `Input` 光标常亮不闪烁、失焦残影清不掉
+- **现象**：「环境变量」页点击「变量值」输入框后蓝色光标常亮不闪烁；点击 URL 输入框 / 空白区 / 切换标签后光标残影仍不消失；进程内 `focused_widget_id()` / `has_focused_input()` 为 `None / false`。
+- **根因**：Tab → ScrollView → Repeater 合成 `Input` 不在主 `WidgetRegistry.widgets`，`LoadingTick → tick_cursor_blink` 与 `clear_base_layer_focus_and_hover → clear_input_focus()` 原先未下钻到页内 ScrollView，故 `cursor_visible` 不翻转、失焦不隐藏，且宿主 Tab 未标脏擦除旧光标像素。
+- **框架修复**：
+  - `tab.rs`：`tick_cursor(&self)` 与 `clear_focused_editors_except(&self, except)` 下钻 `page_scrollviews()`；`clear_input_focus(&mut self)` 下钻 `ScrollView::clear_input_focus()` 并回收 `take_pending_events()`，有跃变即返回 `true` 令宿主 Tab 标脏整控件重绘擦净残影。
+  - `widget_trait.rs::clear_base_layer_focus_and_hover` 据返回值把 Tab 标脏；`tick_cursor_blink` 据返回值把 Tab 标脏。
+- **业务回退**：无需回退；不隐藏原生光标、不自绘光标。
+- **验收单测**：`tab::advice_59_60_61_tests::page_scrollview_input_blinks_and_loses_focus_via_tab`、`cargo check --workspace --all-targets` 0 warning / 0 error、`cargo test --workspace --lib` 全绿。
+
+### 60. 运行期换肤（默认蓝 → 暗夜黑）在标签交互后残留蓝色/白色底色块
+- **现象**：激活子标签或发生 Tab 事件后切暗夜黑，树区域、TabPage 内容区留白、`.skin-kv-head` 表头行与响应区外缘残留 `#f7f9fd` / `#fbfcfe` / `#f3f7fd`，深色文字叠白底；持续存在不自行恢复。
+- **根因**：建件期 `compute_inherited_bg_map` 把祖先纯色烘成 `BgSource::Explicit` 存入 `TabControl` / `ScrollView` 的 `inner_bg_map` 与自持子件的 `inherited_bg`；`reapply_styles_to_live_views → refresh_inherited_bg` 只扫主注册表，触不到宿主自持的 `cached_widgets` / `content_widgets` / `split_pages`。
+- **框架修复**：
+  - `widget_trait.rs`：抽出 `apply_inherited_bg_for_id`（按 `(tag, template_id)`）与新增 `apply_inherited_bg_for_widget`（按具体类型）；`refresh_inherited_bg` 在主树遍历后下钻 `TabControl` / `ScrollView` 的 `refresh_inner_inherited_bg(&bg_map)`。
+  - `tab.rs` / `scrollview.rs`：新增 `refresh_inner_inherited_bg`，同步刷新 `inner_bg_map` 与全部自持子件；Tab 覆盖主栏 + 分屏副栏、`cached_widgets` + `content_widgets` 两条构建路径。
+- **业务回退**：无需回退；不硬编码底色、不强制重建视图。
+- **验收单测**：`tab::advice_59_60_61_tests::skin_replay_refreshes_inner_inherited_bg_of_hosted_children`（三条宿主路径均从 `#f7f9fd` 同步为 `#111827`）。
+
+### 61. Tab 条带缺少左内边距属性，首个页签无法与上方表单控件左对齐
+- **现象**：`req_tab` 的 Params 与选中下划线起点紧贴左侧分隔线，而上方请求栏 `.skin-request-bar` 声明 `padding-left: 16px`，两者错位约 15px。
+- **框架修复**：
+  - `tab.rs`：`TabControl` 新增 `strip_padding_left`；`strip_content_main_start()` 计入该值、`strip_viewport_main_raw()` 同步扣除，使页签排布、指示条、裁剪视口、溢出判定与点击命中共享同一几何源；`set_attr("padding-left" | "tab-strip-padding-left", ..)` 支持运行期修改并刷新页宽，`widget_trait.rs` Tab 建件臂解析静态字面量（含 `"16px"`）。
+  - `catalog.rs`：`Tab` 属性白名单登记 `"padding-left"` 与 `"tab-strip-padding-left"`。
+- **业务回退**：在 `req_tab` 声明 `padding-left: 16px` 即与 POST 下拉框左缘对齐，无需占位元素。
+- **验收单测**：`tab::advice_59_60_61_tests::strip_padding_left_shifts_start_viewport_and_hit`。
+
+### 62. #59 修复进行中导致 `huiyu-gui-core` 编译失败（编译阻塞，已随 #59 解除）
+- **现象**：业务侧 `cargo check --offline --all-targets` 报 `E0596: cannot borrow self.pending_events as mutable, as it is behind a & reference`（`tab.rs::clear_input_focus(&self)` 内写 `self.pending_events`）。
+- **框架修复**：`clear_input_focus` 签名改为 `&mut self`，核对所有调用点均已持有可变借用。
+- **业务回退**：无需回退；`huiyu-api-tool` 路径依赖框架工作区，`cargo check --offline --all-targets` 复验通过，本条随之撤销。
+
 ---
 
 ## 全部归档完成
 
-`advice.md` 累计 57 条（1–33 归 0.1.12；34–47、49–57 归 0.1.13；#48 预留空号）已全部在框架侧修复并归档，`advice.md` 已清空。
+`advice.md` 累计 60 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62 归 0.1.14；#48 预留空号、#58 截图误报撤销）已全部在框架侧修复并归档，`advice.md` 已清空。
