@@ -24,7 +24,9 @@ pub struct TreeNode {
     pub method_bg: String,
     /// 方法徽标宽度 40px；文件夹 0px（不预留 GET/POST 胶囊宽度）
     pub method_width: i32,
-    /// 行模板 HLayout 间距：文件夹 6px、请求 4px
+    /// 方法徽标是否隐藏（文件夹行为 true，避免 0 宽 Label 仍占一份 HLayout 间距）
+    pub method_hidden: String,
+    /// 行模板 HLayout 间距：4px（图标与名称之间只留一份 gap）
     pub row_space: i32,
     /// 行尾「⋯」操作按钮是否隐藏（仅当前激活请求显示，对齐原型）
     pub more_hidden: String,

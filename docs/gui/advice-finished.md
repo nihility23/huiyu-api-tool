@@ -2,9 +2,9 @@
 
 记录来源：从 `advice.md` 逐条落地到 `huiyu-gui` 框架层后归档。原条目编号保持不变，便于与业务层回退清单、发布总结逐条对照。
 
-**归档范围**：`advice.md` 累计 60 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62 归 0.1.14；#48 为预留空号、#58 为截图误报撤销），**全部在框架侧闭环**；当前未闭环项见 [`advice.md`](advice.md)。
+**归档范围**：`advice.md` 累计 62 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62、63 归 0.1.14；64 归 0.1.15；#48 为预留空号、#58 为截图误报撤销），**全部在框架侧闭环**；当前未闭环项见 [`advice.md`](advice.md)。
 
-**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–57 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）；59–62 归 `huiyu-gui 0.1.14`（见 `huiyu-gui/docs/release/发布总结-0.1.14.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
+**归属版本**：1–33 归 `huiyu-gui 0.1.12`（见 `huiyu-gui/docs/release/发布总结-0.1.12.md`）；34–47、49–57 归 `huiyu-gui 0.1.13`（见 `huiyu-gui/docs/release/发布总结-0.1.13.md`）；59–62、63 归 `huiyu-gui 0.1.14`（见 `huiyu-gui/docs/release/发布总结-0.1.14.md`）；64 归 `huiyu-gui 0.1.15`（见 `huiyu-gui/docs/release/发布总结-0.1.15.md`）。以下只写框架侧能力与验收口径，不涉及业务工程实现。
 
 ---
 
@@ -321,8 +321,17 @@
 - **业务回退**：无需回退；不硬编码底色、不强制重建视图、不逐控件补色。
 - **验收单测**：`widget_trait::advice_63_tests::runtime_background_color_reaches_widgets_without_build_only_arm`、`widget_trait::advice_63_tests::nested_host_inherited_bg_refreshes_on_skin_replay`；三步实机复现浅色残留 0，暗夜黑 → 蓝 / 绿 / 紫往返无残留。
 
+### 64. 圆角矩形描边居中于边界导致贴视口一侧边框变细（0.1.15）
+- **现象**：Params 页贴近 `ScrollView` 视口左缘的圆角控件左侧边框被裁掉半线宽：「+ 添加参数」按钮（`border-width: 2px`、`border-radius: 6px`）左 1px、右/上/下 2px（200% DPI 下 2px vs 4px 物理像素）；参数表容器 `skin-kv-table`（`border-width: 1px`、`border-radius: 8px`）左边框 1px、上/下边框 2px 物理像素，同一容器边框粗细不一致。
+- **根因**：圆角矩形走 `Rectangle::new_with_radius` + 居中 stroke，描边外半圈落在控件矩形外；方角按钮走 `draw_square_border` 把边框完整画在矩形内，两者口径不一。按钮左缘与 `ScrollView` 内容视口左缘重合时外半圈被裁掉，脏子件增量重绘又以子件紧包围盒裁剪，进一步截掉外描边。
+- **框架修复**：
+  - `tiny_skia_render.rs::draw_rectangle` / `inset_rect_for_stroke`：带描边矩形路径内缩 `stroke_width / 2`（圆角半径同步内缩，保留 f32 半像素精度），使居中描边外缘与原矩形边界对齐，四边完整对称。
+  - `scrollview.rs::dirty_child_clip_rect`：脏子件增量重绘裁剪框四周预留 4px 描边余量后再夹到视口。
+- **业务回退**：无需回退；不调按钮 `border-width`、不改业务裁剪。
+- **验收单测**：`tiny_skia_render::tests::stroked_round_rect_insets_path_by_half_stroke_width`、`scrollview::scrollbar_theme_tests::dirty_child_clip_rect_keeps_stroke_room_and_clamps_to_viewport`。
+
 ---
 
 ## 全部归档完成
 
-`advice.md` 累计 61 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62、63 归 0.1.14；#48 预留空号、#58 截图误报撤销）已全部在框架侧修复并归档，`advice.md` 已清空。
+`advice.md` 累计 62 条已修复条目（1–33 归 0.1.12；34–47、49–57 归 0.1.13；59–62、63 归 0.1.14；64 归 0.1.15；#48 预留空号、#58 截图误报撤销）已全部在框架侧修复并归档，`advice.md` 已清空。

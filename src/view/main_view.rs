@@ -186,19 +186,21 @@ fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, S
             } else {
                 methods.get(&id).cloned().unwrap_or_else(|| "GET".into())
             };
-            // 文件夹行只画 16px 图标，方法徽标宽 0，不预留 GET/POST 胶囊间隙（advice §30）
-            let (icon, icon_width, method_color, method_bg, method_width, row_space) = if is_folder {
+            // 文件夹行只画 16px 图标，方法徽标直接隐藏（0 宽 Label 仍会占一份 HLayout gap，
+            // 导致图标与名称间距翻倍），不预留 GET/POST 胶囊间隙（advice §30）
+            let (icon, icon_width, method_color, method_bg, method_width, method_hidden, row_space) = if is_folder {
                 (
                     "assets/ui/common/icons/folder.svg".into(),
                     16,
                     "transparent".into(),
                     "transparent".into(),
                     0,
-                    6,
+                    "true".into(),
+                    4,
                 )
             } else {
                 let (fg, bg) = Skin::method_tokens(&method);
-                (String::new(), 0, fg.into(), bg.into(), 40, 4)
+                (String::new(), 0, fg.into(), bg.into(), 40, "false".into(), 4)
             };
             let is_active = !is_folder && id == active_id;
             TreeNode {
@@ -210,6 +212,7 @@ fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, S
                 method_color,
                 method_bg,
                 method_width,
+                method_hidden,
                 row_space,
                 more_hidden: if is_active { "false" } else { "true" }.into(),
                 row_bg: if is_active { "var(--primary-light)" } else { "transparent" }.into(),
@@ -1666,5 +1669,45 @@ impl MainView {
         self.ctx_node_id.clear();
         self.refresh_tree().await;
         self.toast("已删除节点及其子项");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, parent: &str, name: &str, node_type: &str, sort_order: i32) -> ApiNodeEntity {
+        ApiNodeEntity {
+            id: Some(id.into()),
+            parent_id: Some(parent.into()),
+            name: Some(name.into()),
+            node_type: Some(node_type.into()),
+            sort_order: Some(sort_order),
+            created_at: None,
+            updated_at: None,
+        }
+    }
+
+    #[test]
+    fn folder_row_hides_method_badge_and_uses_single_gap() {
+        let nodes = vec![
+            node("f1", "", "用户中心", "folder", 0),
+            node("r1", "f1", "登录", "request", 1),
+        ];
+        let mut methods = HashMap::new();
+        methods.insert("r1".into(), "POST".into());
+        let tree = build_tree(&nodes, "", &methods, "");
+        assert_eq!(tree.len(), 1);
+
+        let folder = &tree[0];
+        assert_eq!(folder.icon_width, 16);
+        assert_eq!(folder.method_width, 0);
+        assert_eq!(folder.method_hidden, "true");
+        assert_eq!(folder.row_space, 4);
+
+        let req = &folder.children[0];
+        assert_eq!(req.method_width, 40);
+        assert_eq!(req.method_hidden, "false");
+        assert_eq!(req.row_space, 4);
     }
 }

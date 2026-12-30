@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "huiyu-gui-common",
  "huiyu-gui-core",
@@ -1659,7 +1659,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-common"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "brotli-decompressor",
  "chrono",
@@ -1669,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-core"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "arboard",
  "async-trait",
@@ -1709,7 +1709,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-graphics"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "huiyu-gui-ui",
  "serde",
@@ -1718,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-macros"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "huiyu-gui-ui",
  "proc-macro2",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-platform-desktop"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "ctor 1.0.15",
  "huiyu-gui-common",
@@ -1747,7 +1747,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-platform-web"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "console_error_panic_hook",
  "huiyu-gui-common",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-render-tiny-skia"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "cosmic-text",
  "huiyu-gui-common",
@@ -1781,7 +1781,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-render-vello-cpu"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "cosmic-text",
  "fontdb",
@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "huiyu-gui-ui"
-version = "0.1.13"
+version = "0.1.15"
 dependencies = [
  "huiyu-gui-common",
  "logos",

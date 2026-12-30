@@ -293,7 +293,9 @@ fn theme_for(skin: Skin) -> Theme {
     t.primary_color = primary;
     t.on_primary_color = hex_color(p.on_primary);
     t.surface_color = hex_color(p.surface);
-    t.background_color = hex_color(p.surface_alt);
+    // 窗口铺底（clear color）与根页面 `var(--page)` 同源：避免最大化/过渡帧
+    // 及未绘制区域露出与整页底色不同的 `surface_alt` 色带，切肤时两者同步切换。
+    t.background_color = hex_color(p.page);
     t.on_surface_color = hex_color(p.text);
     t.on_background_color = hex_color(p.text);
     t.label_text_color = hex_color(p.text);
@@ -371,4 +373,27 @@ pub async fn init() -> Skin {
     let idx = ALL.iter().position(|s| *s == skin).unwrap_or(0) as u8;
     CURRENT.store(idx, Ordering::Relaxed);
     skin
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_background_follows_page_token_on_skin_switch() {
+        register_themes();
+        let prev = theme::current_theme_name();
+        let mut seen = std::collections::HashSet::new();
+        for skin in ALL {
+            let palette = skin.palette();
+            let page = hex_color(palette.page);
+            assert_eq!(theme_for(skin).background_color, page, "{} 主题底色应与整页背景一致", skin.label());
+            assert_eq!(palette.tokens().get("page").map(String::as_str), Some(palette.page));
+            assert!(seen.insert(page), "{} 的页面底色与其它皮肤重复", skin.label());
+
+            assert!(theme::set_theme_by_name(skin.name()));
+            assert_eq!(theme::get_theme().background_color, page, "切到 {} 后窗口铺底色应同步", skin.label());
+        }
+        theme::set_theme_by_name(&prev);
+    }
 }

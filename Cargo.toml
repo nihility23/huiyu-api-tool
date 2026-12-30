@@ -31,3 +31,12 @@ chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# dev 档开启优化：渲染热路径（像素拷贝、字体 shaping、矢量光栅化）在 opt-level=0 下卡顿明显；
+# 与 huiyu-gui 工作区保持一致，依赖库走 opt-level=3、业务代码 opt-level=2 + debug=1。
+[profile.dev]
+opt-level = 2
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 3
