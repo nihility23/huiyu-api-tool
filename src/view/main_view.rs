@@ -229,7 +229,7 @@ fn build_tree(nodes: &[ApiNodeEntity], parent: &str, methods: &HashMap<String, S
 fn all_folder_keys(tree: &[TreeNode]) -> Vec<String> {
     let mut out = Vec::new();
     for n in tree {
-        if n.method.is_empty() {
+        if n.method.is_empty() || !n.children.is_empty() {
             out.push(n.key.clone());
             out.extend(all_folder_keys(&n.children));
         }
@@ -659,10 +659,36 @@ impl MainView {
         String::new()
     }
 
+    /// 新建子文件夹/子请求的目标父节点：优先取当前右键或选中节点（文件夹或请求均可作为父节点），
+    /// 仅当该节点已不在树中时回退到其所属文件夹。与 `target_folder_id` 区分，避免影响导出/导入/保存语义。
+    fn creation_parent_id(&self) -> String {
+        let sel = if !self.ctx_node_id.is_empty() {
+            &self.ctx_node_id
+        } else if !self.current_request_id.is_empty() {
+            &self.current_request_id
+        } else {
+            ""
+        };
+        if self.node_map.contains_key(sel) {
+            sel.to_string()
+        } else {
+            self.target_folder_id()
+        }
+    }
+
     /// 目标父文件夹的展示路径（如「认证与登录 /」），对齐 PDF 原型新建请求弹窗的「位置：」提示。
     fn target_folder_path(&self) -> String {
+        self.path_of_node(&self.target_folder_id())
+    }
+
+    /// 新建子项的目标父节点展示路径（若父节点是请求，末尾会带上该请求名）。
+    fn creation_parent_path(&self) -> String {
+        self.path_of_node(&self.creation_parent_id())
+    }
+
+    fn path_of_node(&self, start: &str) -> String {
         let mut parts = Vec::new();
-        let mut cur = self.target_folder_id();
+        let mut cur = start.to_string();
         let mut seen = std::collections::HashSet::new();
         while !cur.is_empty() && seen.insert(cur.clone()) {
             match self.node_map.get(&cur) {
@@ -1327,13 +1353,13 @@ impl MainView {
         let target = self.ctx_node_id.clone();
         match label.as_str() {
             "新建子文件夹" => {
-                self.dlg_parent_id = self.target_folder_id();
-                let hint = format!("位置：{}", self.target_folder_path());
+                self.dlg_parent_id = self.creation_parent_id();
+                let hint = format!("位置：{}", self.creation_parent_path());
                 self.open_name_dialog("sub_folder", "新建子文件夹", &hint, "新文件夹");
             }
             "新建请求" => {
-                self.dlg_parent_id = self.target_folder_id();
-                let hint = format!("位置：{}", self.target_folder_path());
+                self.dlg_parent_id = self.creation_parent_id();
+                let hint = format!("位置：{}", self.creation_parent_path());
                 self.open_name_dialog("sub_request", "新建请求", &hint, "未命名请求");
             }
             "重命名" => {
@@ -1358,15 +1384,15 @@ impl MainView {
 
     #[callback]
     async fn on_new_folder(&mut self) {
-        self.dlg_parent_id = self.target_folder_id();
-        let hint = format!("位置：{}", self.target_folder_path());
+        self.dlg_parent_id = self.creation_parent_id();
+        let hint = format!("位置：{}", self.creation_parent_path());
         self.open_name_dialog("sub_folder", "新建文件夹", &hint, "新文件夹");
     }
 
     #[callback]
     async fn on_new_request(&mut self) {
-        self.dlg_parent_id = self.target_folder_id();
-        let hint = format!("位置：{}", self.target_folder_path());
+        self.dlg_parent_id = self.creation_parent_id();
+        let hint = format!("位置：{}", self.creation_parent_path());
         self.open_name_dialog("sub_request", "新建请求", &hint, "未命名请求");
     }
 

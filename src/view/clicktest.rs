@@ -495,9 +495,74 @@ async fn run() -> Result<(), String> {
         }).await;
         let pick_del = dispatch(view_id, "ctl_tree_menu_select", EventType::Select,
             |e| e.with_value("删除")).await;
-        let deleted = wait_nodes(nodes_before_del - 1).await;
+        let deleted = wait_nodes_below(nodes_before_del).await;
         check(&steps_c, "右键删除节点（级联）", ctx_del && pick_del && deleted.is_ok(),
               format!("ok={ctx_del}/{pick_del}, nodes {nodes_before_del}→{deleted:?}")).await;
+
+        // ---- 右键请求节点：直接在其下新建子文件夹与子请求 ----
+        let nodes_now = repository::load_nodes().await?;
+        let host_req = nodes_now.iter()
+            .find(|n| n.node_type.as_deref() == Some("request"))
+            .and_then(|n| n.id.clone()).ok_or_else(|| "无请求节点".to_string())?;
+        let host_name = nodes_now.iter()
+            .find(|n| n.id.as_deref() == Some(&host_req))
+            .and_then(|n| n.name.clone()).unwrap_or_default();
+        let ctx_child = dispatch(view_id, "collection_tree", EventType::ContextMenu, |e| {
+            e.with_pointer_pos(120.0, 168.0).with_target_node(host_req.clone(), Box::new(()))
+        }).await;
+        let pick_folder = dispatch(view_id, "ctl_tree_menu_select", EventType::Select,
+            |e| e.with_value("新建子文件夹")).await;
+        let hint_ok = wait_field(view_id, |v| v.dlg_hint.clone(), |h| h.contains(&host_name)).await;
+        let folder_input = dispatch(view_id, "dlg_name_input", EventType::Input,
+            |e| e.with_value("请求下子文件夹")).await;
+        let folder_ok = emit(view_id, "name_dialog", EventType::Confirm).await;
+        let folder_id = wait_field(view_id, |v| {
+            v.node_map.values().find(|n| n.name.as_deref() == Some("请求下子文件夹"))
+                .and_then(|n| n.id.clone()).unwrap_or_default()
+        }, |s| !s.is_empty()).await;
+        let folder_parent = if let Ok(ref id) = folder_id {
+            repository::load_nodes().await?.into_iter()
+                .find(|n| n.id.as_deref() == Some(id))
+                .and_then(|n| n.parent_id).unwrap_or_default()
+        } else { String::new() };
+
+        let ctx_child2 = dispatch(view_id, "collection_tree", EventType::ContextMenu, |e| {
+            e.with_pointer_pos(120.0, 168.0).with_target_node(host_req.clone(), Box::new(()))
+        }).await;
+        let pick_req = dispatch(view_id, "ctl_tree_menu_select", EventType::Select,
+            |e| e.with_value("新建请求")).await;
+        let req_input = dispatch(view_id, "dlg_name_input", EventType::Input,
+            |e| e.with_value("请求下子请求")).await;
+        let req_ok = emit(view_id, "name_dialog", EventType::Confirm).await;
+        let child_req_id = wait_field(view_id, |v| {
+            v.node_map.values().find(|n| n.name.as_deref() == Some("请求下子请求"))
+                .and_then(|n| n.id.clone()).unwrap_or_default()
+        }, |s| !s.is_empty()).await;
+        let child_req_parent = if let Ok(ref id) = child_req_id {
+            repository::load_nodes().await?.into_iter()
+                .find(|n| n.id.as_deref() == Some(id))
+                .and_then(|n| n.parent_id).unwrap_or_default()
+        } else { String::new() };
+        check(&steps_c, "右键请求节点新建子文件夹与子请求",
+              ctx_child && pick_folder && hint_ok.is_ok() && folder_input && folder_ok
+                  && folder_parent == host_req
+                  && ctx_child2 && pick_req && req_input && req_ok
+                  && child_req_parent == host_req,
+              format!("hint={hint_ok:?}, folder_parent={folder_parent:?}, req_parent={child_req_parent:?}, host={host_req}")).await;
+
+        // 清理新建子项，恢复测试数据库与标签状态
+        for temp_id in [folder_id.ok(), child_req_id.ok()].into_iter().flatten() {
+            let _ = dispatch(view_id, "collection_tree", EventType::ContextMenu, |e| {
+                e.with_pointer_pos(120.0, 168.0).with_target_node(temp_id.clone(), Box::new(()))
+            }).await;
+            let _ = dispatch(view_id, "ctl_tree_menu_select", EventType::Select,
+                |e| e.with_value("删除")).await;
+        }
+        let _ = wait_field(view_id, |v| {
+            v.node_map.values().any(|n| {
+                matches!(n.name.as_deref(), Some("请求下子文件夹") | Some("请求下子请求"))
+            })
+        }, |b| !*b).await;
 
         // ---- form-data 文件上传（真实 multipart 上传到本地 stub） ----
         let upload_dir = std::env::temp_dir().join("huiyu_clicktest");
@@ -981,6 +1046,18 @@ async fn wait_nodes(target: usize) -> Result<usize, String> {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     Err("等待节点落库超时".into())
+}
+
+/// 等待节点数降到 `max` 以下（删除可能级联带走挂在被删节点下的子项）。
+async fn wait_nodes_below(max: usize) -> Result<usize, String> {
+    for _ in 0..80 {
+        let n = repository::load_nodes().await.map_err(|e| e.to_string())?.len();
+        if n < max {
+            return Ok(n);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err("等待级联删除落库超时".into())
 }
 
 async fn emit(view_id: u64, id: &str, event_type: EventType) -> bool {
