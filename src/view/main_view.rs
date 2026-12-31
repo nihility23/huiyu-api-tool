@@ -1171,8 +1171,10 @@ impl MainView {
     }
 
     #[callback]
-    async fn on_inline_rename_blur(&mut self) {
-        self.commit_inline_rename(None).await;
+    async fn on_inline_rename_blur(&mut self, event: &Event) {
+        let text = event_text(event);
+        // Blur 携带编辑框当前文本；无 value 时沿用 @input 已回灌的 rename_value
+        self.commit_inline_rename(if text.is_empty() { None } else { Some(text) }).await;
     }
 
     #[callback]

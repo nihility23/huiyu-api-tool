@@ -128,6 +128,28 @@ async fn run() -> Result<(), String> {
                       reopened.is_ok(), input_state.is_ok(), tree_renamed.is_ok())).await;
         let _ = repository::rename_node(&rename_key, &rename_old).await;
 
+        // 双击改名后点击别处（@blur）：失焦并立即落库
+        let blur_name = format!("{rename_old}_BLUR");
+        let blur_dbl = dispatch(view_id, "collection_tree", EventType::DoubleClick, |e| e
+            .with_pointer_pos(100.0, 200.0)
+            .with_target_node(rename_key.clone(), Box::new(()))
+            .with_inline_edit_rect(Some(tree_rect))).await;
+        let blur_opened = wait_field(view_id, |v| (v.rename_visible, v.inline_rename_id.clone()),
+            |(vis, id)| *vis && id == &rename_key).await;
+        let blur_input = dispatch(view_id, "ctl_inline_rename_input", EventType::Input,
+            |e| e.with_value(blur_name.clone())).await;
+        let blur_evt = dispatch(view_id, "ctl_inline_rename_input", EventType::Blur,
+            |e| e.with_value(blur_name.clone())).await;
+        let blur_closed = wait_field(view_id, |v| (v.rename_visible, v.rename_focused, v.inline_rename_id.clone()),
+            |(vis, foc, id)| !*vis && !*foc && id.is_empty()).await;
+        let blur_db = repository::load_nodes().await.map_err(|e| e.to_string())?
+            .iter().any(|n| n.id.as_deref() == Some(rename_key.as_str()) && n.name.as_deref() == Some(blur_name.as_str()));
+        check(&steps_c, "树节点双击改名后失焦保存",
+              blur_dbl && blur_opened.is_ok() && blur_input && blur_evt && blur_closed.is_ok() && blur_db,
+              format!("dbl={blur_dbl}, opened={:?}, input={blur_input}, blur={blur_evt}, closed={:?}, db={blur_db}",
+                      blur_opened.is_ok(), blur_closed.is_ok())).await;
+        let _ = repository::rename_node(&rename_key, &rename_old).await;
+
         let tab_key = view_field(view_id, |v| v.open_tabs.first().map(|t| t.key.clone()))
             .await?.unwrap_or_default();
         let tab_old = view_field(view_id, |v| {
@@ -163,6 +185,31 @@ async fn run() -> Result<(), String> {
                   && tab_renamed.is_ok() && tab_db_node && tab_db_req,
               format!("{tab_old} → {tab_new}, dbl={tab_dbl}, opened={:?}, input={tab_input}, state={:?}, confirm={tab_confirm}, renamed={:?}, node={tab_db_node}, req={tab_db_req}",
                       tab_opened.is_ok(), tab_input_state.is_ok(), tab_renamed.is_ok())).await;
+        let _ = repository::rename_node(&tab_key, &tab_old).await;
+
+        // 顶部 Tab 改名后点击别处（@blur）：失焦并同步落库
+        let tab_blur = format!("{tab_old}_BLUR");
+        let tab_blur_dbl = dispatch(view_id, "req_tab_strip", EventType::DoubleClick, |e| e
+            .with_pointer_pos(360.0, 75.0)
+            .with_item(0, String::new())
+            .with_inline_edit_rect(Some(tab_rect))).await;
+        let tab_blur_opened = wait_field(view_id, |v| (v.rename_visible, v.inline_rename_id.clone()),
+            |(vis, id)| *vis && id == &tab_key).await;
+        let tab_blur_input = dispatch(view_id, "ctl_inline_rename_input", EventType::Input,
+            |e| e.with_value(tab_blur.clone())).await;
+        let tab_blur_evt = dispatch(view_id, "ctl_inline_rename_input", EventType::Blur,
+            |e| e.with_value(tab_blur.clone())).await;
+        let tab_blur_closed = wait_field(view_id, |v| (v.rename_visible, v.rename_focused),
+            |(vis, foc)| !*vis && !*foc).await;
+        let tab_blur_title = view_field(view_id, |v| v.open_tabs.first().map(|t| t.title.clone()))
+            .await?.unwrap_or_default();
+        let tab_blur_db = repository::load_requests().await.map_err(|e| e.to_string())?
+            .iter().any(|r| r.id.as_deref() == Some(tab_key.as_str()) && r.name.as_deref() == Some(tab_blur.as_str()));
+        check(&steps_c, "顶部请求 Tab 双击改名后失焦保存",
+              tab_blur_dbl && tab_blur_opened.is_ok() && tab_blur_input && tab_blur_evt
+                  && tab_blur_closed.is_ok() && tab_blur_title == tab_blur && tab_blur_db,
+              format!("dbl={tab_blur_dbl}, opened={:?}, input={tab_blur_input}, blur={tab_blur_evt}, closed={:?}, title={tab_blur_title}, db={tab_blur_db}",
+                      tab_blur_opened.is_ok(), tab_blur_closed.is_ok())).await;
         let _ = repository::rename_node(&tab_key, &tab_old).await;
 
         // ---- 换肤 ----
