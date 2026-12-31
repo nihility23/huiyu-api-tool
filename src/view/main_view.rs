@@ -34,6 +34,8 @@ pub enum AppOverlay {
     TreeMenu,
     #[menu("io_menu")]
     IoMenu,
+    #[menu("tab_menu")]
+    TabMenu,
 }
 
 fn event_text(event: &Event) -> String {
@@ -372,6 +374,9 @@ pub struct MainView {
     pub active_skin: Skin,
     #[state]
     pub active_tab_key: String,
+    /// 右键请求 Tab 条带时记录的目标页签索引（供 tab_menu 五项操作使用）
+    #[state]
+    pub ctx_tab_index: usize,
     /// 当前内联重命名目标节点 id（空串表示未编辑）
     #[state]
     pub inline_rename_id: String,
@@ -1018,35 +1023,59 @@ impl MainView {
         }
     }
 
-    #[callback]
-    async fn on_req_tab_close(&mut self, event: &Event) {
-        let Some(idx) = event.item_index else {
-            return;
-        };
+    /// 清空编辑器（所有请求标签已关闭时的空态）
+    fn reset_editor_for_empty_tabs(&mut self) {
+        self.current_request_id.clear();
+        self.ctx_node_id.clear();
+        self.active_tab_key.clear();
+        self.method = "GET".into();
+        self.url.clear();
+        self.params = vec![blank_kv()];
+        self.headers = vec![blank_kv()];
+        self.form_fields = seed_form_fields();
+        self.body.clear();
+        self.body_type = "none".into();
+        self.auth_type = "none".into();
+        self.auth_value.clear();
+        self.refresh_auth_hint();
+        self.refresh_subtab_counts();
+    }
+
+    /// 关闭指定索引页签；若关的是当前激活页签，切到最后一个并加载其请求，空则重置编辑器。
+    async fn close_tab_at(&mut self, idx: usize) {
         if idx >= self.open_tabs.len() {
             return;
         }
         let closed = self.open_tabs.remove(idx);
+        self.mark_dirty("open_tabs");
         if self.active_tab_key == closed.key {
             self.active_tab_key = self.open_tabs.last().map(|t| t.key.clone()).unwrap_or_default();
             if self.active_tab_key.is_empty() {
-                self.current_request_id.clear();
-                self.ctx_node_id.clear();
-                self.method = "GET".into();
-                self.url.clear();
-                self.params = vec![blank_kv()];
-                self.headers = vec![blank_kv()];
-                self.form_fields = seed_form_fields();
-                self.body.clear();
-                self.body_type = "none".into();
-                self.auth_type = "none".into();
-                self.auth_value.clear();
+                self.reset_editor_for_empty_tabs();
             } else {
                 let next = self.active_tab_key.clone();
                 self.load_request_to_editor(&next).await;
             }
         }
         self.sync_active_tab_index();
+    }
+
+    /// 关闭全部页签并回到空态。
+    fn close_all_tabs(&mut self) {
+        if self.open_tabs.is_empty() {
+            return;
+        }
+        self.open_tabs.clear();
+        self.mark_dirty("open_tabs");
+        self.reset_editor_for_empty_tabs();
+        self.sync_active_tab_index();
+    }
+
+    #[callback]
+    async fn on_req_tab_close(&mut self, event: &Event) {
+        if let Some(idx) = event.item_index {
+            self.close_tab_at(idx).await;
+        }
     }
 
     #[callback]
@@ -1057,6 +1086,53 @@ impl MainView {
         self.sync_active_tab_index();
         self.dlg_parent_id = String::new();
         self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
+    }
+
+    // ================= 请求 Tab 右键菜单 =================
+    #[callback]
+    async fn on_req_tab_ctx(&mut self, event: &Event) {
+        self.ctx_tab_index = event
+            .item_index
+            .filter(|idx| *idx < self.open_tabs.len())
+            .unwrap_or_else(|| self.active_tab_index.max(0) as usize);
+        let (x, y) = event.pointer_pos.unwrap_or((320.0, 19.0));
+        AppOverlay::TabMenu.popup(x, y);
+    }
+
+    #[callback]
+    async fn on_tab_menu_select(&mut self, event: &Event) {
+        let label = event_text(event);
+        let idx = self.ctx_tab_index.min(self.open_tabs.len().saturating_sub(1));
+        match label.as_str() {
+            "关闭当前" => self.close_tab_at(idx).await,
+            "关闭非当前" => {
+                let Some(keep) = self.open_tabs.get(idx).cloned() else {
+                    return;
+                };
+                let was_active = self.active_tab_key == keep.key;
+                self.open_tabs = vec![keep.clone()];
+                self.mark_dirty("open_tabs");
+                self.active_tab_key = keep.key.clone();
+                if !was_active {
+                    self.apply_tree_active();
+                    self.load_request_to_editor(&keep.key).await;
+                }
+                self.sync_active_tab_index();
+            }
+            "全部关闭" => self.close_all_tabs(),
+            // 「保存」始终落当前编辑器内容（不切页签、不丢未保存草稿），再按右键目标关闭。
+            "关闭保存" => {
+                if self.save_current_request().await {
+                    self.close_tab_at(self.ctx_tab_index.min(self.open_tabs.len().saturating_sub(1))).await;
+                }
+            }
+            "保存后全部关闭" => {
+                if self.save_current_request().await {
+                    self.close_all_tabs();
+                }
+            }
+            _ => {}
+        }
     }
 
     // ================= 双击内联重命名 =================
@@ -1620,6 +1696,11 @@ impl MainView {
     // ================= 保存 / 发送 / 历史 =================
     #[callback]
     async fn on_save_request(&mut self) {
+        self.save_current_request().await;
+    }
+
+    /// 把当前编辑器内容保存到本地 SQLite；返回是否成功，供右键「关闭保存」等流程把关。
+    async fn save_current_request(&mut self) -> bool {
         if let Err(e) = repository::save_env_vars(&self.env_vars).await {
             tracing::warn!("[Env] 保存失败: {e}");
         }
@@ -1635,7 +1716,7 @@ impl MainView {
                 }
                 Err(e) => {
                     self.toast(format!("创建请求失败: {e}"));
-                    return;
+                    return false;
                 }
             }
         } else {
@@ -1663,8 +1744,12 @@ impl MainView {
             Ok(_) => {
                 self.clear_active_tab_dirty();
                 self.toast(format!("已保存到本地 SQLite（{} {}）", self.method, self.url));
+                true
             }
-            Err(e) => self.toast(format!("保存失败: {e}")),
+            Err(e) => {
+                self.toast(format!("保存失败: {e}"));
+                false
+            }
         }
     }
 

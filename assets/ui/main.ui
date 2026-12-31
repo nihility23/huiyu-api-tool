@@ -251,6 +251,7 @@ Window {
                         tab-text-active-color: "var(--title-strong)"
                         @change: "on_req_tab_change"
                         @doubleclick: "on_req_tab_doubleclick"
+                        @contextmenu: "on_req_tab_ctx"
                         @close: "on_req_tab_close"
                         @add: "on_req_tab_add"
                         TabItemLayout {
@@ -1126,5 +1127,19 @@ Window {
         ContextMenuItem { label: "导出接口文档（Markdown）" icon: "assets/ui/common/icons/file-plus.svg" }
         ContextMenuItem { label: "导出当前目录文档（Markdown）" icon: "assets/ui/common/icons/file-plus.svg" }
         @select: "on_io_menu_select"
+    }
+
+    ContextMenu {
+        id: "ctl_tab_menu_select"
+        name: "tab_menu"
+        width: 180px
+        close-on-click-outside: true
+        ContextMenuItem { label: "关闭当前" icon: "assets/ui/common/icons/close.svg" }
+        ContextMenuItem { label: "关闭非当前" icon: "assets/ui/common/icons/close.svg" }
+        ContextMenuItem { label: "全部关闭" icon: "assets/ui/common/icons/close.svg" }
+        ContextMenuSeparator {}
+        ContextMenuItem { label: "关闭保存" }
+        ContextMenuItem { label: "保存后全部关闭" }
+        @select: "on_tab_menu_select"
     }
 }

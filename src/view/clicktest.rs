@@ -546,6 +546,79 @@ async fn run() -> Result<(), String> {
                       dl_state.as_ref().map(|(_, n, b)| (n.clone(), b.len())), saved.len())).await;
         let _ = std::fs::remove_file(&dl_path);
 
+        // ---- 顶部请求 Tab 右键菜单：关闭当前 / 关闭非当前 / 全部关闭 / 关闭保存 / 保存后全部关闭 ----
+        let base_tabs = view_field(view_id, |v| v.open_tabs.len()).await?;
+        let setup_ok = open_named_request_tab(view_id, "菜单A", base_tabs + 1).await
+            && open_named_request_tab(view_id, "菜单B", base_tabs + 2).await
+            && open_named_request_tab(view_id, "菜单C", base_tabs + 3).await;
+        let keys0 = view_field(view_id, |v| v.open_tabs.iter().map(|t| t.key.clone()).collect::<Vec<_>>()).await?;
+        let ctx0 = dispatch(view_id, "req_tab_strip", EventType::ContextMenu,
+            |e| e.with_pointer_pos(360.0, 18.0).with_item_index(0)).await;
+        let sel0 = dispatch(view_id, "ctl_tab_menu_select", EventType::Select,
+            |e| e.with_value("关闭当前")).await;
+        let after0 = wait_field(view_id, |v| v.open_tabs.len(), |n| *n == keys0.len().saturating_sub(1)).await;
+        let keys1 = view_field(view_id, |v| v.open_tabs.iter().map(|t| t.key.clone()).collect::<Vec<_>>()).await?;
+        check(&steps_c, "Tab 右键菜单：关闭当前",
+              setup_ok && keys0.len() >= 3 && ctx0 && sel0 && after0.is_ok()
+                  && !keys1.contains(&keys0[0]) && keys1.len() == keys0.len() - 1,
+              format!("setup={setup_ok}, ctx={ctx0}/{sel0}, {}→{:?}, target={}", keys0.len(), keys1, keys0[0])).await;
+
+        let ctx1 = dispatch(view_id, "req_tab_strip", EventType::ContextMenu,
+            |e| e.with_pointer_pos(360.0, 18.0).with_item_index(0)).await;
+        let sel1 = dispatch(view_id, "ctl_tab_menu_select", EventType::Select,
+            |e| e.with_value("关闭非当前")).await;
+        let after1 = wait_field(view_id, |v| v.open_tabs.len(), |n| *n == 1).await;
+        let kept = view_field(view_id, |v| (v.open_tabs.first().map(|t| t.key.clone()).unwrap_or_default(),
+                                           v.active_tab_key.clone())).await?;
+        check(&steps_c, "Tab 右键菜单：关闭非当前",
+              ctx1 && sel1 && after1.is_ok() && kept.0 == keys1[0] && kept.1 == keys1[0],
+              format!("ctx={ctx1}/{sel1}, kept={kept:?}, want={}", keys1[0])).await;
+
+        let ctx2 = dispatch(view_id, "req_tab_strip", EventType::ContextMenu,
+            |e| e.with_pointer_pos(360.0, 18.0).with_item_index(0)).await;
+        let sel2 = dispatch(view_id, "ctl_tab_menu_select", EventType::Select,
+            |e| e.with_value("全部关闭")).await;
+        let after2 = wait_field(view_id, |v| (v.open_tabs.len(), v.current_request_id.clone()),
+            |(n, id)| *n == 0 && id.is_empty()).await;
+        check(&steps_c, "Tab 右键菜单：全部关闭",
+              ctx2 && sel2 && after2.is_ok(),
+              format!("ctx={ctx2}/{sel2}, after={after2:?}")).await;
+
+        let setup2 = open_named_request_tab(view_id, "保存关闭D", 1).await
+            && open_named_request_tab(view_id, "保存关闭E", 2).await;
+        let keys2 = view_field(view_id, |v| v.open_tabs.iter().map(|t| t.key.clone()).collect::<Vec<_>>()).await?;
+        let focus0 = dispatch(view_id, "req_tab_strip", EventType::Change,
+            |e| e.with_item_index(0)).await;
+        let wait_focus0 = wait_field(view_id, |v| v.active_tab_key.clone(), |k| *k == keys2[0]).await;
+        let save_url1 = format!("http://127.0.0.1:{port}/menu-save-close");
+        let url1 = dispatch(view_id, "url_input", EventType::Input, |e| e.with_value(save_url1.clone())).await;
+        let typed1 = wait_field(view_id, |v| v.url.clone(), |s| s == &save_url1).await;
+        let ctx3 = dispatch(view_id, "req_tab_strip", EventType::ContextMenu,
+            |e| e.with_pointer_pos(360.0, 18.0).with_item_index(0)).await;
+        let sel3 = dispatch(view_id, "ctl_tab_menu_select", EventType::Select,
+            |e| e.with_value("关闭保存")).await;
+        let after3 = wait_field(view_id, |v| v.open_tabs.len(), |n| *n == keys2.len().saturating_sub(1)).await;
+        let db_url1 = repository::load_request(&keys2[0]).await.ok().flatten().and_then(|r| r.url);
+        check(&steps_c, "Tab 右键菜单：关闭保存",
+              setup2 && keys2.len() >= 2 && focus0 && wait_focus0.is_ok() && url1 && typed1.is_ok()
+                  && ctx3 && sel3 && after3.is_ok()
+                  && db_url1.as_deref() == Some(save_url1.as_str()),
+              format!("setup={setup2}, focus={focus0}/{:?}, url={url1}, ctx={ctx3}/{sel3}, db={db_url1:?}", wait_focus0.is_ok())).await;
+
+        let save_url2 = format!("http://127.0.0.1:{port}/menu-save-all");
+        let url2 = dispatch(view_id, "url_input", EventType::Input, |e| e.with_value(save_url2.clone())).await;
+        let typed2 = wait_field(view_id, |v| v.url.clone(), |s| s == &save_url2).await;
+        let ctx4 = dispatch(view_id, "req_tab_strip", EventType::ContextMenu,
+            |e| e.with_pointer_pos(360.0, 18.0).with_item_index(0)).await;
+        let sel4 = dispatch(view_id, "ctl_tab_menu_select", EventType::Select,
+            |e| e.with_value("保存后全部关闭")).await;
+        let after4 = wait_field(view_id, |v| v.open_tabs.len(), |n| *n == 0).await;
+        let db_url2 = repository::load_request(&keys2[1]).await.ok().flatten().and_then(|r| r.url);
+        check(&steps_c, "Tab 右键菜单：保存后全部关闭",
+              url2 && typed2.is_ok() && ctx4 && sel4 && after4.is_ok()
+                  && db_url2.as_deref() == Some(save_url2.as_str()),
+              format!("url={url2}, ctx={ctx4}/{sel4}, tabs={after4:?}, db={db_url2:?}")).await;
+
         Ok::<(), String>(())
     }.await;
 
@@ -880,6 +953,17 @@ where
 
 /// 主注册表优先；Repeater 模板内子件不进 dsl_index，回退到组件树快照的 Component.id
 /// （其 @event 回调仍按同一 id 登记，补上 repeater_item 上下文即可与真实点击同链）。
+/// 通过「新建请求」弹窗打开一个命名请求标签，并等待 `open_tabs` 真正增长到 `expect_tabs`。
+async fn open_named_request_tab(view_id: u64, name: &str, expect_tabs: usize) -> bool {
+    let open = emit(view_id, "ctl_new_request", EventType::Click).await;
+    let title = wait_field(view_id, |v| v.dlg_title.clone(), |t| t == "新建请求").await.is_ok();
+    let input = dispatch(view_id, "dlg_name_input", EventType::Input, |e| e.with_value(name)).await;
+    let typed = wait_field(view_id, |v| v.dlg_input.clone(), |s| s == name).await.is_ok();
+    let confirm = emit(view_id, "name_dialog", EventType::Confirm).await;
+    let opened = wait_field(view_id, |v| v.open_tabs.len(), |n| *n == expect_tabs).await.is_ok();
+    open && title && input && typed && confirm && opened
+}
+
 fn resolve_widget_id(view_id: u64, id: &str) -> Option<u64> {
     if let Some(wid) = global_api::widget_id_by_dsl_id(view_id, id) {
         return Some(wid);
