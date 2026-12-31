@@ -85,11 +85,17 @@ async fn run() -> Result<(), String> {
         }).await?.unwrap_or_default();
         let rename_new = format!("{rename_old}_CT");
 
+        let tree_rect = (210.0_f32, 185.0_f32, 160.0_f32, 30.0_f32);
         let tree_dbl = dispatch(view_id, "collection_tree", EventType::DoubleClick, |e| e
             .with_pointer_pos(100.0, 200.0)
-            .with_target_node(rename_key.clone(), Box::new(()))).await;
-        let tree_opened = wait_field(view_id, |v| (v.rename_visible, v.inline_rename_id.clone()),
-            |(vis, id)| *vis && id == &rename_key).await;
+            .with_target_node(rename_key.clone(), Box::new(()))
+            .with_inline_edit_rect(Some(tree_rect))).await;
+        let tree_opened = wait_field(view_id, |v| {
+            (v.rename_visible, v.inline_rename_id.clone(), v.rename_x, v.rename_y, v.rename_width, v.rename_height)
+        }, |(vis, id, x, y, w, h)| {
+            *vis && id == &rename_key
+                && (*x, *y, *w, *h) == (210, 185, 160, 30)
+        }).await;
         let esc = dispatch(view_id, "ctl_inline_rename_input", EventType::KeyDown,
             |e| e.with_value("Escape")).await;
         let cancelled = wait_field(view_id, |v| v.rename_visible, |vis| !*vis).await;
@@ -101,7 +107,8 @@ async fn run() -> Result<(), String> {
 
         let tree_dbl2 = dispatch(view_id, "collection_tree", EventType::DoubleClick, |e| e
             .with_pointer_pos(100.0, 200.0)
-            .with_target_node(rename_key.clone(), Box::new(()))).await;
+            .with_target_node(rename_key.clone(), Box::new(()))
+            .with_inline_edit_rect(Some(tree_rect))).await;
         let reopened = wait_field(view_id, |v| (v.rename_visible, v.rename_focused),
             |(vis, foc)| *vis && *foc).await;
         let edit_input = dispatch(view_id, "ctl_inline_rename_input", EventType::Input,
@@ -127,11 +134,18 @@ async fn run() -> Result<(), String> {
             v.node_map.get(&tab_key).and_then(|n| n.name.clone())
         }).await?.unwrap_or_default();
         let tab_new = format!("{tab_old}_CT");
+        let tab_rect = (360.0_f32, 50.0_f32, 140.0_f32, 38.0_f32);
         let tab_dbl = dispatch(view_id, "req_tab_strip", EventType::DoubleClick, |e| e
             .with_pointer_pos(360.0, 75.0)
-            .with_item(0, String::new())).await;
-        let tab_opened = wait_field(view_id, |v| (v.rename_visible, v.inline_rename_id.clone(), v.rename_focused),
-            |(vis, id, foc)| *vis && id == &tab_key && *foc).await;
+            .with_item(0, String::new())
+            .with_inline_edit_rect(Some(tab_rect))).await;
+        let tab_opened = wait_field(view_id, |v| {
+            (v.rename_visible, v.inline_rename_id.clone(), v.rename_focused,
+             v.rename_x, v.rename_y, v.rename_width, v.rename_height)
+        }, |(vis, id, foc, x, y, w, h)| {
+            *vis && id == &tab_key && *foc
+                && (*x, *y, *w, *h) == (360, 50, 140, 38)
+        }).await;
         let tab_input = dispatch(view_id, "ctl_inline_rename_input", EventType::Input,
             |e| e.with_value(tab_new.clone())).await;
         let tab_input_state = wait_field(view_id, |v| (v.rename_value.clone(), v.inline_rename_id.clone()),
@@ -332,7 +346,8 @@ async fn run() -> Result<(), String> {
         let (ek, ev) = wait_field(view_id, |v| {
             let last = v.env_vars.last().unwrap();
             (last.k.clone(), last.v.clone())
-        }, |(k, _)| k == "baseUrl").await.unwrap_or_default();
+        }, |(k, val)| k == "baseUrl" && val.contains("127.0.0.1"))
+            .await.unwrap_or_default();
         let mid = view_field(view_id, |v| v.env_vars.iter().map(|x| format!("{}:{}:{}", x.id, x.k, x.v)).collect::<Vec<_>>()).await?;
         tracing::info!("[ClickTest] ENV-DIAG accepted={env_key}/{env_val} state={mid:?}");
         let env_remove = dispatch(view_id, "ctl_env_remove", EventType::Click, |e| e

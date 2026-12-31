@@ -340,6 +340,8 @@ pub struct MainView {
     pub rename_y: i32,
     #[default = "160"]
     pub rename_width: i32,
+    #[default = "30"]
+    pub rename_height: i32,
     pub rename_value: String,
     // ---- 内部状态（#[state] 不参与 DSL 绑定臂生成） ----
     #[state]
@@ -481,16 +483,27 @@ impl MainView {
         }
     }
 
-    /// 双击树行 / 页签后，在点击位置弹出内联编辑框并直接聚焦（回车/失焦保存，Esc 取消）。
-    fn start_inline_rename(&mut self, id: &str, pos: (f32, f32)) {
+    /// 双击树行 / 页签后，在原文字位置弹出内联编辑框并直接聚焦（回车/失焦保存，Esc 取消）。
+    ///
+    /// `rect` 由框架按行/页签模板中 `inline-edit: "true"` 的 Label 几何算出（窗口逻辑像素），
+    /// 编辑框严丝合缝覆盖原名称；仅在事件未带 rect 时退回按鼠标落点估算。
+    fn start_inline_rename(&mut self, id: &str, rect: Option<(f32, f32, f32, f32)>, pos: (f32, f32)) {
         let Some(name) = self.node_map.get(id).and_then(|n| n.name.clone()) else {
             return;
         };
         self.inline_rename_id = id.to_string();
         self.rename_value = name.clone();
-        self.rename_x = (pos.0 - 12.0).round().max(0.0) as i32;
-        self.rename_y = (pos.1 - 14.0).round().max(0.0) as i32;
-        self.rename_width = ((name.chars().count() as i32) * 14 + 44).clamp(110, 260);
+        if let Some((x, y, w, h)) = rect {
+            self.rename_x = x.round().max(0.0) as i32;
+            self.rename_y = y.round().max(0.0) as i32;
+            self.rename_width = w.round().max(48.0) as i32;
+            self.rename_height = h.round().max(20.0) as i32;
+        } else {
+            self.rename_x = (pos.0 - 12.0).round().max(0.0) as i32;
+            self.rename_y = (pos.1 - 14.0).round().max(0.0) as i32;
+            self.rename_width = ((name.chars().count() as i32) * 14 + 44).clamp(110, 260);
+            self.rename_height = 30;
+        }
         self.rename_focused = true;
         self.rename_visible = true;
     }
@@ -1055,7 +1068,7 @@ impl MainView {
         let Some(pos) = event.pointer_pos else {
             return;
         };
-        self.start_inline_rename(&key, pos);
+        self.start_inline_rename(&key, event.inline_edit_rect, pos);
     }
 
     #[callback]
@@ -1067,7 +1080,7 @@ impl MainView {
             return;
         };
         let pos = event.pointer_pos.unwrap_or((320.0, 19.0));
-        self.start_inline_rename(&tab.key, pos);
+        self.start_inline_rename(&tab.key, event.inline_edit_rect, pos);
     }
 
     #[callback]

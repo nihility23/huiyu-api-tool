@@ -198,7 +198,7 @@ Window {
                                     h-align: center
                                     hidden: "{{method_hidden}}"
                                 }
-                                Label { text: "{{name}}" color: "{{name_color}}" font-weight: "{{name_weight}}" font-size: 12.5px width: 0 weight: 1 }
+                                Label { text: "{{name}}" color: "{{name_color}}" font-weight: "{{name_weight}}" font-size: 12.5px width: 0 weight: 1 inline-edit: "true" }
                                 Button { id: "ctl_tree_more" text: "⋯" font-size: 12px background-color: #00000000 width: 20px height: 20px hidden: "{{more_hidden}}" @click: "on_tree_more" }
                             }
                         }
@@ -267,7 +267,7 @@ Window {
                                     height: 18px
                                     h-align: center
                                 }
-                                Label { text: {{title}} color: "var(--title-strong)" font-size: 12px }
+                                Label { text: {{title}} color: "var(--title-strong)" font-size: 12px inline-edit: "true" }
                                 Label {
                                     text: ""
                                     width: 5px
@@ -1017,17 +1017,17 @@ Window {
         x: {{rename_x}}px
         y: {{rename_y}}px
         width: {{rename_width}}px
-        height: 30px
+        height: {{rename_height}}px
         visible: {{rename_visible}}
         background-color: "var(--surface)"
         border-color: "var(--primary)"
         border-width: 1px
-        border-radius: 5px
+        border-radius: 3px
         Input {
             id: "ctl_inline_rename_input"
             class: "skin-field"
             width: match_parent
-            height: 28px
+            height: match_parent
             font-size: 12px
             border-width: 0
             value: {{rename_value}}
