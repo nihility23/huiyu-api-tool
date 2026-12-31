@@ -329,6 +329,18 @@ pub struct MainView {
     pub dlg_title: String,
     pub dlg_hint: String,
     pub dlg_input: String,
+    /// 双击内联重命名浮层（定位到被双击的名称处）
+    #[default = "false"]
+    pub rename_visible: bool,
+    #[default = "false"]
+    pub rename_focused: bool,
+    #[default = "0"]
+    pub rename_x: i32,
+    #[default = "0"]
+    pub rename_y: i32,
+    #[default = "160"]
+    pub rename_width: i32,
+    pub rename_value: String,
     // ---- 内部状态（#[state] 不参与 DSL 绑定臂生成） ----
     #[state]
     pub current_request_id: String,
@@ -358,6 +370,9 @@ pub struct MainView {
     pub active_skin: Skin,
     #[state]
     pub active_tab_key: String,
+    /// 当前内联重命名目标节点 id（空串表示未编辑）
+    #[state]
+    pub inline_rename_id: String,
     #[state]
     pub expand_nonce: u64,
     #[state]
@@ -463,6 +478,52 @@ impl MainView {
             let (fg, bg) = Skin::method_tokens(&tab.method);
             tab.method_color = fg.into();
             tab.method_bg = bg.into();
+        }
+    }
+
+    /// 双击树行 / 页签后，在点击位置弹出内联编辑框并直接聚焦（回车/失焦保存，Esc 取消）。
+    fn start_inline_rename(&mut self, id: &str, pos: (f32, f32)) {
+        let Some(name) = self.node_map.get(id).and_then(|n| n.name.clone()) else {
+            return;
+        };
+        self.inline_rename_id = id.to_string();
+        self.rename_value = name.clone();
+        self.rename_x = (pos.0 - 12.0).round().max(0.0) as i32;
+        self.rename_y = (pos.1 - 14.0).round().max(0.0) as i32;
+        self.rename_width = ((name.chars().count() as i32) * 14 + 44).clamp(110, 260);
+        self.rename_focused = true;
+        self.rename_visible = true;
+    }
+
+    fn cancel_inline_rename(&mut self) {
+        self.inline_rename_id.clear();
+        self.rename_value.clear();
+        self.rename_focused = false;
+        self.rename_visible = false;
+    }
+
+    async fn commit_inline_rename(&mut self, text: Option<String>) {
+        if self.inline_rename_id.is_empty() {
+            return;
+        }
+        if let Some(t) = text {
+            self.rename_value = t;
+        }
+        let id = std::mem::take(&mut self.inline_rename_id);
+        let name = self.rename_value.trim().to_string();
+        self.rename_value.clear();
+        self.rename_focused = false;
+        self.rename_visible = false;
+        let old = self.node_map.get(&id).and_then(|n| n.name.clone()).unwrap_or_default();
+        if name.is_empty() || name == old {
+            return;
+        }
+        match repository::rename_node(&id, &name).await {
+            Ok(_) => {
+                self.refresh_tree().await;
+                self.toast(format!("已重命名：{name}"));
+            }
+            Err(e) => self.toast(format!("重命名失败：{e}")),
         }
     }
 
@@ -983,6 +1044,53 @@ impl MainView {
         self.sync_active_tab_index();
         self.dlg_parent_id = String::new();
         self.open_name_dialog("sub_request", "新建请求", "输入请求名称（保存在根目录）", "新请求");
+    }
+
+    // ================= 双击内联重命名 =================
+    #[callback]
+    async fn on_tree_dblclick(&mut self, event: &Event) {
+        let Some(key) = event.target_node_key.clone() else {
+            return;
+        };
+        let Some(pos) = event.pointer_pos else {
+            return;
+        };
+        self.start_inline_rename(&key, pos);
+    }
+
+    #[callback]
+    async fn on_req_tab_doubleclick(&mut self, event: &Event) {
+        let Some(idx) = event.item_index else {
+            return;
+        };
+        let Some(tab) = self.open_tabs.get(idx).cloned() else {
+            return;
+        };
+        let pos = event.pointer_pos.unwrap_or((320.0, 19.0));
+        self.start_inline_rename(&tab.key, pos);
+    }
+
+    #[callback]
+    async fn on_inline_rename_input(&mut self, event: &Event) {
+        self.rename_value = event_text(event);
+    }
+
+    #[callback]
+    async fn on_inline_rename_confirm(&mut self, event: &Event) {
+        let text = event_text(event);
+        self.commit_inline_rename(Some(text)).await;
+    }
+
+    #[callback]
+    async fn on_inline_rename_blur(&mut self) {
+        self.commit_inline_rename(None).await;
+    }
+
+    #[callback]
+    async fn on_inline_rename_keydown(&mut self, event: &Event) {
+        if event_text(event) == "Escape" {
+            self.cancel_inline_rename();
+        }
     }
 
     // ================= 导入 / 导出与接口文档 =================

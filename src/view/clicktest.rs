@@ -74,6 +74,83 @@ async fn run() -> Result<(), String> {
         check(&steps_c, "初始状态：首个请求标签与树就绪", tabs == 1 && tree_len > 10 && !url.is_empty(),
               format!("tabs={tabs}, tree={tree_len}, skin={skin}, url={url}")).await;
 
+        // ---- 双击内联重命名：树节点 / 顶部 Tab（含 Esc 取消）----
+        let rename_key = view_field(view_id, |v| {
+            v.node_map.iter()
+                .find(|(_, n)| n.name.as_deref() == Some("用户中心"))
+                .map(|(k, _)| k.clone())
+        }).await?.unwrap_or_default();
+        let rename_old = view_field(view_id, |v| {
+            v.node_map.get(&rename_key).and_then(|n| n.name.clone())
+        }).await?.unwrap_or_default();
+        let rename_new = format!("{rename_old}_CT");
+
+        let tree_dbl = dispatch(view_id, "collection_tree", EventType::DoubleClick, |e| e
+            .with_pointer_pos(100.0, 200.0)
+            .with_target_node(rename_key.clone(), Box::new(()))).await;
+        let tree_opened = wait_field(view_id, |v| (v.rename_visible, v.inline_rename_id.clone()),
+            |(vis, id)| *vis && id == &rename_key).await;
+        let esc = dispatch(view_id, "ctl_inline_rename_input", EventType::KeyDown,
+            |e| e.with_value("Escape")).await;
+        let cancelled = wait_field(view_id, |v| v.rename_visible, |vis| !*vis).await;
+        let esc_unchanged = repository::load_nodes().await.map_err(|e| e.to_string())?
+            .iter().any(|n| n.id.as_deref() == Some(rename_key.as_str()) && n.name.as_deref() == Some(rename_old.as_str()));
+        check(&steps_c, "树节点双击内联编辑与 Esc 取消",
+              tree_dbl && tree_opened.is_ok() && esc && cancelled.is_ok() && esc_unchanged,
+              format!("dbl={tree_dbl}, opened={:?}, esc={esc}, unchanged={esc_unchanged}", tree_opened.is_ok())).await;
+
+        let tree_dbl2 = dispatch(view_id, "collection_tree", EventType::DoubleClick, |e| e
+            .with_pointer_pos(100.0, 200.0)
+            .with_target_node(rename_key.clone(), Box::new(()))).await;
+        let reopened = wait_field(view_id, |v| (v.rename_visible, v.rename_focused),
+            |(vis, foc)| *vis && *foc).await;
+        let edit_input = dispatch(view_id, "ctl_inline_rename_input", EventType::Input,
+            |e| e.with_value(rename_new.clone())).await;
+        let input_state = wait_field(view_id, |v| (v.rename_value.clone(), v.inline_rename_id.clone()),
+            |(val, id)| val == &rename_new && id == &rename_key).await;
+        let edit_confirm = dispatch(view_id, "ctl_inline_rename_input", EventType::Confirm,
+            |e| e.with_value(rename_new.clone())).await;
+        let tree_renamed = wait_field(view_id, |v| {
+            v.node_map.get(&rename_key).and_then(|n| n.name.clone())
+        }, |name| name.as_deref() == Some(&rename_new)).await;
+        let tree_db = repository::load_nodes().await.map_err(|e| e.to_string())?
+            .iter().any(|n| n.id.as_deref() == Some(rename_key.as_str()) && n.name.as_deref() == Some(rename_new.as_str()));
+        check(&steps_c, "树节点双击改名并落库",
+              tree_dbl2 && reopened.is_ok() && edit_input && edit_confirm && tree_renamed.is_ok() && tree_db,
+              format!("{rename_old} → {rename_new}, dbl={tree_dbl2}, reopened={:?}, input={edit_input}, state={:?}, confirm={edit_confirm}, renamed={:?}, db={tree_db}",
+                      reopened.is_ok(), input_state.is_ok(), tree_renamed.is_ok())).await;
+        let _ = repository::rename_node(&rename_key, &rename_old).await;
+
+        let tab_key = view_field(view_id, |v| v.open_tabs.first().map(|t| t.key.clone()))
+            .await?.unwrap_or_default();
+        let tab_old = view_field(view_id, |v| {
+            v.node_map.get(&tab_key).and_then(|n| n.name.clone())
+        }).await?.unwrap_or_default();
+        let tab_new = format!("{tab_old}_CT");
+        let tab_dbl = dispatch(view_id, "req_tab_strip", EventType::DoubleClick, |e| e
+            .with_pointer_pos(360.0, 75.0)
+            .with_item(0, String::new())).await;
+        let tab_opened = wait_field(view_id, |v| (v.rename_visible, v.inline_rename_id.clone(), v.rename_focused),
+            |(vis, id, foc)| *vis && id == &tab_key && *foc).await;
+        let tab_input = dispatch(view_id, "ctl_inline_rename_input", EventType::Input,
+            |e| e.with_value(tab_new.clone())).await;
+        let tab_input_state = wait_field(view_id, |v| (v.rename_value.clone(), v.inline_rename_id.clone()),
+            |(val, id)| val == &tab_new && id == &tab_key).await;
+        let tab_confirm = dispatch(view_id, "ctl_inline_rename_input", EventType::Confirm,
+            |e| e.with_value(tab_new.clone())).await;
+        let tab_renamed = wait_field(view_id, |v| v.open_tabs.first().map(|t| t.title.clone()),
+            |title| title.as_deref() == Some(&tab_new)).await;
+        let tab_db_node = repository::load_nodes().await.map_err(|e| e.to_string())?
+            .iter().any(|n| n.id.as_deref() == Some(tab_key.as_str()) && n.name.as_deref() == Some(tab_new.as_str()));
+        let tab_db_req = repository::load_requests().await.map_err(|e| e.to_string())?
+            .iter().any(|r| r.id.as_deref() == Some(tab_key.as_str()) && r.name.as_deref() == Some(tab_new.as_str()));
+        check(&steps_c, "顶部请求 Tab 双击改名并同步落库",
+              tab_dbl && tab_opened.is_ok() && tab_input && tab_input_state.is_ok() && tab_confirm
+                  && tab_renamed.is_ok() && tab_db_node && tab_db_req,
+              format!("{tab_old} → {tab_new}, dbl={tab_dbl}, opened={:?}, input={tab_input}, state={:?}, confirm={tab_confirm}, renamed={:?}, node={tab_db_node}, req={tab_db_req}",
+                      tab_opened.is_ok(), tab_input_state.is_ok(), tab_renamed.is_ok())).await;
+        let _ = repository::rename_node(&tab_key, &tab_old).await;
+
         // ---- 换肤 ----
         for (key, label) in [("green", "护眼绿"), ("purple", "典雅紫"), ("dark", "暗夜黑"), ("blue", "默认蓝")] {
             let accepted = dispatch(view_id, "ctl_skin_click", EventType::Click, |e| e

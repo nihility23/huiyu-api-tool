@@ -178,6 +178,7 @@ Window {
                         filter-text: {{tree_filter}}
                         data: {{tree}}
                         @click: "on_tree_click"
+                        @doubleclick: "on_tree_dblclick"
                         @contextmenu: "on_tree_ctx"
                         TreeItemLayout {
                             HLayout {
@@ -249,6 +250,7 @@ Window {
                         tab-item-divider: true
                         tab-text-active-color: "var(--title-strong)"
                         @change: "on_req_tab_change"
+                        @doubleclick: "on_req_tab_doubleclick"
                         @close: "on_req_tab_close"
                         @add: "on_req_tab_add"
                         TabItemLayout {
@@ -1005,6 +1007,38 @@ Window {
     }
 
     # ================= 浮层：内置按钮栏的命名对话框与树右键菜单 =================
+    # 双击树行 / 页签标题时，就地浮出该编辑条并自动聚焦；回车/失焦保存、Esc 取消。
+    FloatLayout {
+        name: "inline_rename_bar"
+        collapsible: false
+        resizable: false
+        padding: 1
+        focused: {{rename_focused}}
+        x: {{rename_x}}px
+        y: {{rename_y}}px
+        width: {{rename_width}}px
+        height: 30px
+        visible: {{rename_visible}}
+        background-color: "var(--surface)"
+        border-color: "var(--primary)"
+        border-width: 1px
+        border-radius: 5px
+        Input {
+            id: "ctl_inline_rename_input"
+            class: "skin-field"
+            width: match_parent
+            height: 28px
+            font-size: 12px
+            border-width: 0
+            value: {{rename_value}}
+            focused: {{rename_focused}}
+            @input: "on_inline_rename_input"
+            @confirm: "on_inline_rename_confirm"
+            @blur: "on_inline_rename_blur"
+            @keydown: "on_inline_rename_keydown"
+        }
+    }
+
     Dialog {
         id: "name_dialog"
         name: "name_dialog"
