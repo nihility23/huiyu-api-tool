@@ -2,6 +2,9 @@
 name = "huiyu-api-tool"
 version = "0.1.0"
 edition = "2024"
+description = "免登录、纯本地的 API 调试与接口管理工具"
+license = "Apache-2.0"
+readme = "README.md"
 
 [lib]
 name = "huiyu_api_tool"
