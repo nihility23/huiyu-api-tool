@@ -888,7 +888,7 @@ Window {
                                         border-radius: 6px
                                         hidden: {{meta_text == ""}}
                                     }
-                                    Label { class: "skin-muted" text: {{meta_text}} font-size: 11px width: wrap_content height: 22px }
+                                    Label { class: "skin-muted" text: {{meta_text}} font-size: 11px width: wrap_content height: 22px hidden: {{meta_text == ""}} }
                                     Button {
                                         id: "ctl_copy_response"
                                         class: "skin-icon-btn"
