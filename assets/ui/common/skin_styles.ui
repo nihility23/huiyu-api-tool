@@ -13,7 +13,7 @@ Style { selector: ".skin-card" background-color: "var(--surface)" border-width: 
 Style { selector: ".skin-divider" color: "var(--border)" }
 Style { selector: ".skin-text" color: "var(--text)" background-color: "var(--surface)" }
 Style { selector: ".skin-muted" color: "var(--text-muted)" background-color: "var(--surface)" }
-Style { selector: ".skin-title" color: "var(--title-strong)" background-color: "var(--header-bg)" }
+Style { selector: ".skin-title" color: "var(--title-strong)" background-color: "transparent" }
 Style { selector: ".skin-side-label" color: "var(--side-muted)" background-color: "var(--sidebar-bg)" }
 Style { selector: ".skin-side-text" color: "var(--side-text)" background-color: "var(--sidebar-bg)" }
 Style { selector: ".skin-accent" color: "var(--primary)" background-color: "var(--surface)" }
